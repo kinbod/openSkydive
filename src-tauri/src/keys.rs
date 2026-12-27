@@ -11,6 +11,9 @@ pub const SERVICE: &str = "dev.thinkflowlab.openskydive";
 /// Qwen's key, which no provider of task models uses.
 const QWEN_KEY: &str = "DASHSCOPE_API_KEY";
 
+/// The project token for the AI Web testing backend (stored in the system keychain, never in settings.json).
+pub const TESTING_BACKEND_TOKEN: &str = "OPENSKYDIVE_BACKEND_TOKEN";
+
 pub trait KeyVault: Send + Sync {
     fn get(&self, variable: &str) -> Option<String>;
     fn set(&self, variable: &str, key: &str) -> Result<(), Said>;

@@ -905,6 +905,7 @@
     "menu": {
       "open": "打开 openSkydive",
       "history": "任务历史",
+      "testing": "测试…",
       "settings": "设置…",
       "permissions": "权限与密钥…",
       "setup": "设置与密钥…",
@@ -914,6 +915,7 @@
     },
     "windows": {
       "settings": "openSkydive 设置",
+      "testing": "openSkydive 测试",
       "welcome": "欢迎使用 openSkydive"
     }
   },

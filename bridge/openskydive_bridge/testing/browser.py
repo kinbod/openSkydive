@@ -1,0 +1,116 @@
+"""Interfaces between the testing engine and a real-GUI browser adapter / AI actor."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Protocol, Sequence
+
+
+@dataclass(frozen=True)
+class PageState:
+    url: str
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class Observation:
+    """What a browser adapter observed. Page text and page-supplied error strings are untrusted data."""
+
+    url: str
+    title: str = ""
+    text: str = ""
+    screenshot: bytes = b""
+    console_errors: tuple[str, ...] = ()
+    network_errors: tuple[str, ...] = ()
+    mime: str = "image/png"
+
+
+@dataclass(frozen=True)
+class ElementMatch:
+    """A located GUI target. Coordinates are normalized (0..1) within the browser viewport."""
+
+    point: tuple[float, float]
+    description: str = ""
+    element_id: str | None = None
+    rect: dict[str, float] | None = None
+    matched_kind: str = ""
+
+
+@dataclass(frozen=True)
+class ActorResult:
+    ok: bool
+    note: str = ""
+    model_calls: int = 1
+    cost_usd: float = 0.0
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class JudgeResult:
+    passed: bool
+    reason: str = ""
+    model_calls: int = 1
+    cost_usd: float = 0.0
+
+
+class BrowserApp(Protocol):
+    """Real browser GUI operations. Implementations click/type through the real desktop."""
+
+    def state(self) -> PageState: ...
+
+    def observe(self) -> Observation: ...
+
+    def goto(self, url: str) -> None: ...
+
+    def wait(self, seconds: float) -> None: ...
+
+    def refresh(self) -> None: ...
+
+    def find_text(self, text: str, *, exact: bool = False, nth: int = 0) -> ElementMatch | None: ...
+
+    def find_role(self, role: str, name: str | None = None, *, nth: int = 0) -> ElementMatch | None: ...
+
+    def find_selector(self, selector: str, *, nth: int = 0) -> ElementMatch | None: ...
+
+    def find_visual(self, description: str) -> ElementMatch | None: ...
+
+    def point(self, x: float, y: float) -> ElementMatch: ...
+
+    def click(self, match: ElementMatch) -> None: ...
+
+    def type_text(self, text: str) -> None: ...
+
+    def press(self, key: str) -> None: ...
+
+    def scroll(self, direction: str, amount: int) -> None: ...
+
+    def select(self, match: ElementMatch, value: str) -> None: ...
+
+    def upload(self, match: ElementMatch, path: str) -> None: ...
+
+    def download(self, match: ElementMatch, save_as: str | None = None) -> str | None: ...
+
+    def read_value(self, match: ElementMatch) -> str: ...
+
+    def fixture(self, name: str) -> None: ...
+
+
+class AiActor(Protocol):
+    """AI actions and visual judgments, normally backed by openSkydive's desktop agent."""
+
+    def act(self, instruction: str, observation: Observation, *, context: Sequence[str] = ()) -> ActorResult: ...
+
+    def judge(self, instruction: str, observation: Observation) -> JudgeResult: ...
+
+
+class ArtifactSink(Protocol):
+    def add(
+        self,
+        data: bytes,
+        *,
+        kind: str,
+        filename: str,
+        mime: str = "application/octet-stream",
+        step_key: str | None = None,
+        finding_key: str | None = None,
+    ) -> dict[str, Any]: ...

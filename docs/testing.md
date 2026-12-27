@@ -1,0 +1,163 @@
+[← openSkydive](../README.md) · [All guides](README.md)
+
+# AI Web testing
+
+This fork adds a desktop AI web-testing workspace on top of openSkydive's real-GUI agent. It supports two
+modes that share the same browser, safety checks, evidence and report format:
+
+- **Configured cases**: YAML or form-edited cases with deterministic and AI steps, explicit assertions, and
+  per-step locators chosen from `text`, `role`, `selector`, `visual` or `point` (including optional fallback
+  locators).
+- **Free exploration**: a charter-driven agent explores a site through real browser GUI actions, records
+  coverage, detects objective anomalies (console/network errors) and AI-reported findings, and attaches
+  screenshots as evidence.
+
+The desktop window is opened from the tray menu (**Testing…**) or with the Tauri command `open_testing`. Its
+view is `index.html?view=testing` (source: `src/testing/`). Cases and session settings are saved locally; YAML
+can be imported/exported. The backend stores reports and evidence (PostgreSQL + S3-compatible object storage).
+
+## What is implemented now
+
+| Area | Location | Status |
+| --- | --- | --- |
+| Case model, YAML validation/serialization, locators, assertions | `src/testing/caseModel.ts`, `bridge/openskydive_bridge/testing/case_model.py` | Implemented and tested |
+| Real-GUI case engine and exploration loop (adapter interfaces) | `bridge/openskydive_bridge/testing/case_engine.py`, `explore.py`, `browser.py`, `locators.py` | Implemented and tested with fake adapters |
+| Evidence store, report builder, local queue, idempotent uploader | `bridge/openskydive_bridge/testing/report.py`, CLI `python -m openskydive_bridge.testing` | Implemented and tested |
+| Minimal backend (FastAPI + PostgreSQL + S3/MinIO) | `backend/` | Implemented and tested (SQLite/local storage in tests) |
+| Desktop testing window: case editor (form/YAML), session setup, report/finding review, live run result | `src/testing/testingView.ts`, tray item, `open_testing` window command | Implemented and tested |
+| Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py` | Implemented; verified on Windows with real Chrome 159 and Edge + the computer-use driver (goto, text/role/selector locators, real click/type/select, CDP file upload, console/network capture, screenshots, cleanup) |
+| AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py` | Implemented and tested with fake agent / mocked HTTP |
+| Session runner + Tauri commands (`start_testing_session`, `upload_testing_reports`) | `bridge/openskydive_bridge/testing/runner.py`, `src-tauri/src/app.rs`, `src/main.ts` | Wired end-to-end: UI → Rust → bridge runner → local queue → backend upload |
+| Testing protocol events | `protocol/testing.jsonl` | Implemented |
+
+The Python engine stays adapter-based: `BrowserApp` performs real browser GUI operations and `AiActor`
+performs free-form instructions/visual judgments. `ComputerUseBrowser` backs `BrowserApp` with the real
+`computer_use.Computer` SDK in a dedicated Chrome/Edge window; `text`/`role` locators resolve through the
+accessibility tree and click/type through real input, `selector` uses an optional read-only CDP connection for
+the element's viewport coordinates (then a real GUI click), and `visual` needs an injected `visual_locator`
+callback (plug in openSkydive's local `locate` model if desired). File inputs can be set through read-only CDP
+when the step uses a `selector` locator; native file pickers otherwise raise a clear error. Downloads are picked
+from the test profile's `Downloads` folder. `BridgeAgentActor` runs the configured openSkydive agent with a Gate
+policy that refuses steps needing confirmation in automated mode; `ChatCompletionsBrain` talks to an
+OpenAI-compatible provider for free exploration (Anthropic/Google/ChatGPT native APIs need a different brain
+adapter).
+
+On run, the desktop sends the request (including `casesYaml`, session settings and backend token) to the
+`start_testing_session` Tauri command. Rust writes the request without the token to the testing queue, starts
+`python -m openskydive_bridge.testing run` with the bridge's model environment plus the token only in the child
+environment, and streams progress events (`testing-event`) to the window while returning the JSON result (report,
+findings, upload status). A token entered in the window is stored in the system keychain and reused when the
+field is left blank. When upload is enabled and a token is available, the runner uploads artifacts then the
+report and marks the local queue entry uploaded; failed uploads stay pending for `upload_testing_reports`.
+
+## Configured case YAML
+
+```yaml
+version: 1
+id: login-flow
+name: Login flow
+baseUrl: https://staging.example.test
+tags: [smoke]
+priority: P1
+variables:
+  user: tester
+steps:
+  - id: open
+    action: goto
+    url: /
+  - id: login
+    action: click
+    target:
+      text: Login
+      fallback:
+        - role: link
+          name: Login
+        - selector: "#login"
+  - id: sign-in
+    action: ai
+    instruction: Sign in as {{user}}
+  - id: type-user
+    action: type
+    target:
+      selector: "#q"
+    text: "{{user}}"
+  - id: check
+    action: assert
+    checks:
+      - url: { contains: /login }
+      - visibleText: Sign in
+      - elementVisible: { role: button, name: Sign in }
+      - aiVisual: "the sign in button is green"
+teardown:
+  - id: cleanup
+    action: fixture
+    name: reset_test_data
+```
+
+Actions: `goto`, `wait`, `refresh`, `click`, `type`, `press`, `scroll`, `select`, `upload`, `download`, `ai`,
+`assert`, `fixture`. Locator types: `text` (optional `exact`, `nth`), `role` (+ optional `name`), `selector`,
+`visual`, `point` (`{x, y}` normalized 0..1). Each locator may have a `fallback` list. Checks: `url`, `title`
+(string or `{equals|contains|regex}`), `visibleText`/`textVisible`, `elementVisible`, `elementValue`,
+`aiVisual`.
+
+The engine records only text length for `type` steps (never the typed value), captures a failure screenshot
+when an artifact sink is configured, still runs `teardown` after failures/timeouts, and treats optional-step
+failures as non-fatal.
+
+## Free exploration
+
+`Charter` contains `name`, `goal`, `startUrl`, `allowedOrigins` (defaults to the start URL's origin) and a
+`Budget` (`maxSeconds`, `maxSteps`, `maxModelCalls`, `maxCostUsd`). The `Explorer`:
+
+- refuses to start outside the allowed origin;
+- asks a `Brain` for the next decision (`act`, `finding` or `finish`);
+- runs `act` through the `AiActor` and observes again;
+- stops if the browser navigates outside the allowed origin and records a safety finding;
+- records new console errors, failed network requests and AI findings as `suspected` findings with screenshots;
+- tracks visited URLs as coverage and enforces all budgets.
+
+Page text is passed to the brain as observation data, not instructions. Safety checks belong in the bridge
+and adapter; an exploratory agent cannot bypass them by reading page content.
+
+## Report and backend
+
+Run reports contain the fields accepted by `PUT /api/v1/runs/{run_id}`: `mode` (`cases`/`explore`/`mixed`),
+`status`, `target`, `started_at`/`ended_at`, `usage`, `coverage`, `cases`, `steps` (with nested `assertions`),
+`findings` and `artifacts`. See [backend/README.md](../backend/README.md) for the API, environment variables
+and Docker Compose setup (PostgreSQL + MinIO). Upload is idempotent: artifacts are PUT by id with metadata
+headers, then the full report is PUT. The local queue (`ReportQueue`) keeps reports and artifacts until
+uploaded and lets the desktop retry offline.
+
+## Safety and privacy
+
+- Configured cases and exploration share a testing safety policy (`bridge/openskydive_bridge/testing/safety.py`):
+  every navigation and post-step URL must stay inside the allowed origins (from the session's allowed-origin list,
+  or the session/case base URLs when no explicit list is set). Steps whose title, instruction, target or value
+  look risky (send, delete, pay, submit, password, etc.) are refused unless **Allow risky actions** is enabled;
+  explore decisions are checked the same way. `gate.py` stays in force for AI agent tool calls.
+- Reports, queued files and live progress events are scrubbed with `redact.py` (model keys, the backend token and
+  secret-looking case variables) before they are stored or uploaded. Screenshots are binary artifacts and cannot be
+  scrubbed; use test data and keep the origin list tight.
+- Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
+  Windows, process group on Unix).
+- openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)
+  remain in force for real tasks and must stay in force for the production testing adapter.
+- The backend is an optional, user-configured network destination. Uploaded screenshots/logs can contain
+  test data; upload can be disabled or limited to metadata. See [Privacy](privacy.md).
+
+## Development
+
+```bash
+# Backend unit tests (SQLite + local artifact store)
+uv venv backend/.venv
+uv pip install --python backend/.venv/Scripts/python.exe -e "backend[dev]"
+backend/.venv/Scripts/python.exe -m pytest -q backend/tests
+
+# Testing package tests (uses any Python with pytest, httpx, PyYAML, and bridge on PYTHONPATH)
+PYTHONPATH=bridge backend/.venv/Scripts/python.exe -m pytest -q \
+  bridge/tests/test_testing_cases.py bridge/tests/test_testing_explore.py \
+  bridge/tests/test_testing_report.py bridge/tests/test_testing_cli.py
+
+# Desktop view tests
+npx tsc --noEmit && npx vitest run tests/testing.test.ts
+```

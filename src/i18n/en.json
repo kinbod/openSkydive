@@ -908,6 +908,7 @@
     "menu": {
       "open": "Open openSkydive",
       "history": "History",
+      "testing": "Testing…",
       "settings": "Settings…",
       "permissions": "Permissions and key…",
       "setup": "Setup and keys…",
@@ -917,6 +918,7 @@
     },
     "windows": {
       "settings": "openSkydive Settings",
+      "testing": "openSkydive Testing",
       "welcome": "Welcome to openSkydive"
     }
   },

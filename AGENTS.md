@@ -13,6 +13,30 @@ agents too.
   (`scripts/test-live.sh`), real input and model calls run only when the person asks for them.
 - For a bug, reproduce it first with a test that fails on `main`, then fix it.
 
+## Setup and checks
+
+- Fresh checkout or worktree: run `scripts/test-env.sh` before `scripts/test.sh`. It builds a checkout-local
+  `bridge/.venv` and `node_modules` for tests without touching the installed app, driver or macOS permissions.
+- `scripts/test.sh` creates the repo-root `dist` directory, because Rust tests fail to compile without it
+  (`generate_context!`). If you run Cargo directly in `src-tauri`, create `dist` at the repo root first.
+- Single suite or file:
+  - Overlay (repo root): `npx tsc --noEmit`, `npx vitest run tests/voice.test.ts`
+  - Core (`src-tauri`): `cargo test --lib keys`, `cargo clippy -- -D warnings`
+  - Bridge (repo root): `bridge/.venv/bin/python -m pytest bridge/tests/test_gate.py -q` (on Windows,
+    `bridge\.venv\Scripts\python.exe`)
+  - Script tests: `bridge/.venv/bin/python -m unittest discover -s scripts/tests`
+- CI also runs the overlay tests with `TZ=Pacific/Auckland LC_ALL=de_DE.UTF-8`; date or locale assumptions can
+  fail only there.
+- Bridge tests that need the pinned computer-use driver or openjiuwen skip themselves locally with
+  `pytest.importorskip` and run in the separate `bridge-jiuwen` CI job (`scripts/ci_driver_tests.py`). A skip
+  there is not a pass.
+- On Windows, `scripts/test.sh` needs a bash shell (Git Bash). App setup is `.\scripts\setup-agent.ps1`,
+  `npm ci`, `npx tauri dev`; stop `npx tauri dev` before running Cargo commands.
+- When a CI job should read a new file or folder, update `READS` in `scripts/ci_jobs.py`; an unlisted file runs
+  every job. Raise `SETUP_VERSION` in `scripts/start.sh` when setup must rerun (new driver patches or bridge
+  requirements).
+- Docs: change `README.md` and `README.zh-CN.md` together; a new guide gets a line in `docs/README.md`.
+
 ## Rules that matter most here
 
 - **Safety behaviour stays.** Do not weaken `gate.py` (asks first), `arbiter.py` (pause, resume, stop),

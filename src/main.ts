@@ -32,6 +32,8 @@ import { keyboardNow, PanelKeys, previewShortcuts, shellShortcuts, type Shortcut
 import { SetupWatch } from "./ui/setupWatch";
 import { TalkReader } from "./ui/talk";
 import { createView, PAGE_SEEING } from "./ui/view";
+import { createTestingView, type TestingRunRequest, type TestingRunResult } from "./testing/testingView";
+import { testingText } from "./testing/testingText";
 import { speechLocale, speechSourceFor, VoiceLink, WebSpeechSource, type VoiceSink } from "./ui/voice";
 import type { VoiceSetupApi } from "./ui/voiceChecklist";
 import { loadVoiceSound, saveVoiceSound } from "./ui/voiceSound";
@@ -350,6 +352,31 @@ async function startWelcome(): Promise<void> {
   });
 }
 
+function startTesting(): void {
+  const tauri = inTauri();
+  createTestingView(root, {
+    text: testingText(document.documentElement.lang),
+    ...(tauri
+      ? {
+          run: async (request: TestingRunRequest) => {
+            const result = (await tauriShell.invoke("start_testing_session", { request })) as TestingRunResult | null;
+            if (result !== null && result.ok === false) throw new Error(result.error ?? result.summary ?? "testing session failed");
+            return result ?? {};
+          },
+          upload: async ({ session, token }: { session: { backendUrl: string }; token: string }) => {
+            await tauriShell.invoke("upload_testing_reports", { url: session.backendUrl, token });
+          },
+          stop: async () => {
+            await tauriShell.invoke("stop_testing_session");
+          },
+          subscribe: (handler: (event: Record<string, unknown>) => void) => {
+            void listenJson<Record<string, unknown>>("testing-event", handler);
+          },
+        }
+      : {}),
+  });
+}
+
 const views: Record<string, () => void | Promise<void>> = {
   bar: startBar,
   ink: startInk,
@@ -358,6 +385,7 @@ const views: Record<string, () => void | Promise<void>> = {
   mascot: startMascot,
   settings: startSettings,
   welcome: startWelcome,
+  testing: startTesting,
 };
 if (import.meta.env.PROD) keepPage(window);
 void (views[params.get("view") ?? "bar"] ?? startBar)();

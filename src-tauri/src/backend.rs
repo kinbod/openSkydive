@@ -96,6 +96,26 @@ impl Invocation {
         Self::python_module(bridge_dir, "openskydive_bridge.voice_check", [provider.into()], windows)
     }
 
+    /// How to run one configured/exploratory testing session from a request JSON file.
+    pub fn testing_runner(bridge_dir: &Path, request: &Path, queue: &Path, windows: bool) -> Self {
+        Self::python_module(
+            bridge_dir,
+            "openskydive_bridge.testing",
+            ["run".into(), "--request".into(), request.display().to_string(), "--queue".into(), queue.display().to_string()],
+            windows,
+        )
+    }
+
+    /// How to upload all pending local testing reports to the configured backend.
+    pub fn testing_upload(bridge_dir: &Path, queue: &Path, url: &str, windows: bool) -> Self {
+        Self::python_module(
+            bridge_dir,
+            "openskydive_bridge.testing",
+            ["upload".into(), "--queue".into(), queue.display().to_string(), "--base-url".into(), url.into()],
+            windows,
+        )
+    }
+
     // `-m` puts the working directory on the import path: that is how the bundled runtime finds the bridge.
     fn python_module(
         bridge_dir: &Path,

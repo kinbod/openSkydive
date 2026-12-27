@@ -1,0 +1,492 @@
+"""Tests for configured YAML web test cases and the real-GUI case engine."""
+
+from __future__ import annotations
+
+import pytest
+
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.case_engine import CaseRunner
+from openskydive_bridge.testing.case_model import (
+    CaseValidationError,
+    TestCase as CaseModel,
+    dump_case,
+    load_case,
+    load_cases,
+    substitute,
+    validate_case_text,
+)
+from openskydive_bridge.testing.report import LocalArtifactStore
+
+
+class FakeBrowser:
+    def __init__(self, pages=None, elements=None, screenshot=b"\x89PNG\r\n\x1a\nfake"):
+        self.pages = pages or {
+            "https://app.test/": {"title": "Home", "text": "Welcome Home", "elements": [
+                {"text": "Login", "role": "link", "name": "Login", "selector": "#login", "visual": "top login link", "point": (0.25, 0.2)},
+                {"text": "Search", "role": "textbox", "name": "Search", "selector": "#q", "value": "old", "point": (0.5, 0.1)},
+            ]},
+            "https://app.test/login": {"title": "Login", "text": "Sign in form", "elements": [
+                {"text": "Search", "role": "textbox", "name": "Search", "selector": "#q", "value": "old", "point": (0.5, 0.1)},
+                {"text": "Sign in", "role": "button", "name": "Sign in", "selector": "form button", "visual": "green sign in button", "point": (0.5, 0.6)},
+            ]},
+        }
+        self.current = "https://app.test/"
+        self.calls: list[tuple] = []
+        self.screenshot = screenshot
+        self.console: dict[str, tuple] = {}
+        self.network: dict[str, tuple] = {}
+        self.typed: list[str] = []
+        self.keys: list[str] = []
+        self.downloads: list[str] = []
+        self.doc = ""
+        self._extra_elements: list[dict] = list(elements or [])
+        self._script: dict[tuple, str] = {}
+
+    def _page(self):
+        page = self.pages.get(self.current, {"title": "", "text": "", "elements": []})
+        elements = page.get("elements", []) + self._extra_elements
+        return page, elements
+
+    def state(self):
+        page = self.pages.get(self.current, {})
+        return PageState(self.current, page.get("title", ""))
+
+    def observe(self):
+        page, _ = self._page()
+        return Observation(
+            url=self.current,
+            title=page.get("title", ""),
+            text=page.get("text", ""),
+            screenshot=self.screenshot,
+            console_errors=tuple(self.console.get(self.current, ())),
+            network_errors=tuple(self.network.get(self.current, ())),
+        )
+
+    def goto(self, url):
+        self.calls.append(("goto", url))
+        self.current = url
+
+    def wait(self, seconds):
+        self.calls.append(("wait", seconds))
+
+    def refresh(self):
+        self.calls.append(("refresh",))
+
+    def _match(self, element):
+        return ElementMatch(point=element["point"], description=element.get("text", ""), element_id=element.get("selector"), rect={"x": 0, "y": 0, "w": 1, "h": 1})
+
+    def find_text(self, text, *, exact=False, nth=0):
+        self.calls.append(("find_text", text, exact, nth))
+        _, elements = self._page()
+        found = [el for el in elements if (el.get("text") == text if exact else text in el.get("text", ""))]
+        return self._match(found[nth]) if len(found) > nth else None
+
+    def find_role(self, role, name=None, *, nth=0):
+        self.calls.append(("find_role", role, name, nth))
+        _, elements = self._page()
+        found = [el for el in elements if el.get("role") == role and (name is None or el.get("name") == name)]
+        return self._match(found[nth]) if len(found) > nth else None
+
+    def find_selector(self, selector, *, nth=0):
+        self.calls.append(("find_selector", selector, nth))
+        _, elements = self._page()
+        found = [el for el in elements if el.get("selector") == selector]
+        return self._match(found[nth]) if len(found) > nth else None
+
+    def find_visual(self, description):
+        self.calls.append(("find_visual", description))
+        _, elements = self._page()
+        found = [el for el in elements if el.get("visual") == description]
+        return self._match(found[0]) if found else None
+
+    def point(self, x, y):
+        self.calls.append(("point", x, y))
+        return ElementMatch(point=(x, y), description=f"point {x},{y}")
+
+    def click(self, match):
+        self.calls.append(("click", match.point, match.description))
+        target = self._script.get(("click", match.description))
+        if target:
+            self.current = target
+            self.calls.append(("navigated", target))
+
+    def type_text(self, text):
+        self.calls.append(("type_text", text))
+        self.typed.append(text)
+        for _, elements in [self._page()]:
+            for element in elements:
+                if element.get("role") == "textbox":
+                    element["value"] = text
+                    break
+
+    def press(self, key):
+        self.calls.append(("press", key))
+        self.keys.append(key)
+
+    def scroll(self, direction, amount):
+        self.calls.append(("scroll", direction, amount))
+
+    def select(self, match, value):
+        self.calls.append(("select", match.description, value))
+
+    def upload(self, match, path):
+        self.calls.append(("upload", match.description, path))
+
+    def download(self, match, save_as=None):
+        self.calls.append(("download", match.description, save_as))
+        self.downloads.append(save_as or "download.bin")
+        return save_as or "download.bin"
+
+    def read_value(self, match):
+        self.calls.append(("read_value", match.description))
+        _, elements = self._page()
+        for element in elements:
+            if element.get("point") == match.point:
+                return element.get("value", "")
+        return ""
+
+    def fixture(self, name):
+        self.calls.append(("fixture", name))
+
+
+class FakeActor:
+    def __init__(self, *, act_ok=True, judge_passed=True, calls=1, cost=0.01):
+        self.act_ok = act_ok
+        self.judge_passed = judge_passed
+        self.calls = calls
+        self.cost = cost
+        self.acted: list[str] = []
+        self.judged: list[str] = []
+
+    def act(self, instruction, observation, *, context=()):
+        self.acted.append(instruction)
+        return ActorResult(ok=self.act_ok, note="done" if self.act_ok else "could not do it", model_calls=self.calls, cost_usd=self.cost)
+
+    def judge(self, instruction, observation):
+        self.judged.append(instruction)
+        return JudgeResult(passed=self.judge_passed, reason="looks right" if self.judge_passed else "wrong colour", model_calls=self.calls, cost_usd=self.cost)
+
+
+SAMPLE = """
+version: 1
+id: login-flow
+name: Login flow
+description: Signs in
+tags: [smoke, auth]
+priority: P1
+baseUrl: https://app.test/
+browser: chrome
+profile: fresh
+variables:
+  user: tester
+setup:
+  - id: reset
+    action: fixture
+    name: reset_test_data
+steps:
+  - id: open
+    action: goto
+    url: /
+  - id: click-login
+    action: click
+    title: Open login
+    target:
+      text: Login
+      fallback:
+        - role: link
+          name: Login
+        - selector: "#login"
+  - id: sign-in
+    action: ai
+    instruction: Sign in as {{user}}
+  - id: fill
+    action: type
+    target:
+      selector: "#q"
+    text: "{{user}}"
+  - id: value-check
+    action: assert
+    checks:
+      - url: https://app.test/login
+      - title:
+          contains: Log
+      - visibleText: Sign in
+      - elementVisible:
+          role: button
+          name: Sign in
+      - elementValue:
+          target:
+            selector: "#q"
+          value: "{{user}}"
+      - aiVisual: "the button is green"
+teardown:
+  - id: clear
+    action: fixture
+    name: clear_test_data
+"""
+
+
+def test_load_case_parses_all_locator_and_check_types():
+    case = load_case(SAMPLE)
+    assert case.id == "login-flow"
+    assert case.base_url == "https://app.test/"
+    assert case.tags == ("smoke", "auth")
+    assert [step.action for step in case.setup] == ["fixture"]
+    assert [step.action for step in case.steps] == ["goto", "click", "ai", "type", "assert"]
+    click = case.steps[1]
+    assert click.target is not None
+    assert click.target.kind == "text" and click.target.value == "Login"
+    assert [item.kind for item in click.target.fallback] == ["role", "selector"]
+    assert click.target.fallback[0].name == "Login"
+    checks = case.steps[4].checks
+    assert [check.kind for check in checks] == ["url", "title", "visibleText", "elementVisible", "elementValue", "aiVisual"]
+    assert checks[4].locator is not None and checks[4].locator.kind == "selector"
+
+    dumped = dump_case(case)
+    again = load_case(dumped)
+    assert again == case
+
+
+def test_point_locator_normalized_and_serialized():
+    case = load_cases(
+        """
+        cases:
+          - id: point-case
+            name: Point case
+            steps:
+              - id: tap
+                action: click
+                target:
+                  point: {x: 0.5, y: 0.25}
+        """
+    )[0]
+    target = case.steps[0].target
+    assert target is not None and target.kind == "point" and (target.x, target.y) == (0.5, 0.25)
+    assert dump_case(case)
+    assert "point:" in dump_case(case)
+    assert load_case(dump_case(case)) == case
+    errors = validate_case_text("id: bad\nname: Bad\nsteps:\n  - action: click\n    target: {point: {x: 2, y: 0.1}}\n")
+    assert errors and "at most 1.0" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "yaml_text,message",
+    [
+        ("id: x\nname: X\nsteps: []\n", "at least one step"),
+        ("id: x\nname: X\nsteps:\n  - action: jump\n", "unknown action"),
+        ("id: x\nname: X\nsteps:\n  - action: click\n", "click needs target"),
+        ("id: x\nname: X\nsteps:\n  - id: a\n    action: refresh\n  - id: a\n    action: refresh\n", "duplicate step"),
+        ("id: x\nname: X\nsteps:\n  - action: click\n    target:\n      text: a\n      role: button\n", "exactly one locator"),
+        ("id: x\nname: X\nsteps:\n  - action: assert\n    checks:\n      - mystery: yep\n", "unknown check"),
+        ("id: x\nname: X\nsteps:\n  - action: click\n    target:\n      text: a\n    extra: 1\n", "unknown field"),
+        ("id: x\nname: X\nsteps:\n  - action: goto\n    url: /\n", None),  # valid control
+    ],
+)
+def test_validation_rejects_bad_cases(yaml_text, message):
+    if message is None:
+        assert validate_case_text(yaml_text) == []
+        return
+    with pytest.raises(CaseValidationError) as caught:
+        load_cases(yaml_text)
+    assert message in str(caught.value)
+
+
+def test_substitute_unknown_variable_is_rejected():
+    assert substitute("hello {{ name }}", {"name": "Ada"}) == "hello Ada"
+    with pytest.raises(CaseValidationError, match="unknown variable 'missing'"):
+        substitute("{{missing}}", {})
+
+
+def test_case_runner_executes_real_gui_steps_assertions_and_ai(tmp_path):
+    browser = FakeBrowser()
+    browser._script[("click", "Login")] = "https://app.test/login"
+    actor = FakeActor()
+    store = LocalArtifactStore(tmp_path, "run-1")
+    events: list[dict] = []
+    runner = CaseRunner(browser, actor=actor, artifacts=store, events=events.append)
+    case = load_case(SAMPLE)
+
+    outcome = runner.run(case, variables={"user": "ada"})
+
+    assert outcome.report["status"] == "passed", outcome.report
+    assert outcome.report["case_key"] == "login-flow"
+    assert len(outcome.steps) == 7  # setup 1 + steps 5 + teardown 1
+    assert [step["action"] for step in outcome.steps] == ["fixture", "goto", "click", "ai", "type", "assert", "fixture"]
+    assert [step["status"] for step in outcome.steps] == ["passed"] * 7
+    assert outcome.steps[0]["step_id"] == "login-flow-reset"
+    assert outcome.steps[2]["result"]["locator"]["matched"] == "text='Login'"
+    assert actor.acted == ["Sign in as ada"]
+    assert actor.judged == ["the button is green"]
+    # Typed text/passwords must not be written to the report.
+    assert "ada" not in str(outcome.steps[4])
+    assert outcome.steps[4]["result"]["typed_length"] == 3
+    assertions = outcome.steps[5]["assertions"]
+    assert len(assertions) == 6 and all(item["passed"] for item in assertions)
+    assert assertions[4]["expected"] == "ada" and assertions[4]["actual"] == "ada"
+    assert outcome.usage_calls == 2  # act + judge
+    assert round(outcome.usage_cost_usd, 4) == 0.02
+    assert outcome.report["duration_ms"] >= 0
+    assert [event["type"] for event in events].count("case_started") == 1
+    assert ("fixture", "reset_test_data") in browser.calls
+    assert ("fixture", "clear_test_data") in browser.calls
+
+
+def test_locator_fallback_and_failure_trace(tmp_path):
+    browser = FakeBrowser()
+    # Change the text so the text locator misses, but its selector fallback still matches.
+    for element in browser.pages["https://app.test/"]["elements"]:
+        if element.get("text") == "Login":
+            element["text"] = "Log in"
+    store = LocalArtifactStore(tmp_path, "run-1")
+    runner = CaseRunner(browser, artifacts=store)
+    case = load_case(
+        """
+        id: fallback
+        name: Fallback
+        steps:
+          - id: click-it
+            action: click
+            target:
+              text: Login
+              fallback:
+                - selector: "#login"
+          - id: next
+            action: refresh
+        teardown:
+          - id: cleanup
+            action: fixture
+            name: clean
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    assert len(outcome.steps) == 3
+    click = outcome.steps[0]
+    assert click["status"] == "passed"
+    assert click["result"]["locator"]["matched"] == "selector='#login'"
+    assert [item["matched"] for item in click["result"]["locator"]["attempts"]] == [False, True]
+    assert outcome.steps[2]["action"] == "fixture"
+    assert store.manifest() == []
+
+
+def test_locator_failure_records_attempts_and_runs_teardown(tmp_path):
+    browser = FakeBrowser()
+    store = LocalArtifactStore(tmp_path, "run-1")
+    runner = CaseRunner(browser, artifacts=store)
+    case = load_case(
+        """
+        id: missing
+        name: Missing target
+        steps:
+          - id: click-it
+            action: click
+            target:
+              text: Missing
+              fallback:
+                - selector: "#nope"
+          - id: never
+            action: refresh
+        teardown:
+          - id: cleanup
+            action: fixture
+            name: clean
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assert len(outcome.steps) == 2  # failed step + teardown still runs
+    failed = outcome.steps[0]
+    assert failed["status"] == "failed"
+    assert failed["result"]["locator"]["matched"] is None
+    assert [item["matched"] for item in failed["result"]["locator"]["attempts"]] == [False, False]
+    assert outcome.steps[1]["action"] == "fixture"
+    assert store.manifest(), "failure screenshot should be stored"
+    assert store.manifest()[0]["step_key"] == "missing-click-it"
+    assert store.manifest()[0]["kind"] == "screenshot"
+
+
+def test_failed_assertion_records_each_check_and_screenshot(tmp_path):
+    browser = FakeBrowser()
+    store = LocalArtifactStore(tmp_path, "run-1")
+    runner = CaseRunner(browser, artifacts=store)
+    case = load_case(
+        """
+        id: check-fail
+        name: Check fail
+        steps:
+          - id: check
+            action: assert
+            checks:
+              - visibleText: missing text
+              - url: https://app.test/
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assertions = outcome.steps[0]["assertions"]
+    assert [item["passed"] for item in assertions] == [False, True]
+    assert assertions[0]["kind"] == "visibleText"
+    assert "screenshot" in outcome.steps[0]["result"]
+    assert store.manifest()[0]["filename"].endswith(".png")
+
+
+def test_optional_step_failure_keeps_case_passing():
+    browser = FakeBrowser()
+    runner = CaseRunner(browser)
+    case = load_case(
+        """
+        id: optional
+        name: Optional
+        steps:
+          - id: oops
+            action: click
+            optional: true
+            target:
+              text: Does not exist
+          - id: still-runs
+            action: assert
+            checks:
+              - visibleText: Welcome
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    assert [step["status"] for step in outcome.steps] == ["failed", "passed"]
+    assert outcome.steps[0]["error"].startswith("could not find target")
+
+
+def test_ai_step_and_check_fail_when_no_actor_or_actor_fails():
+    browser = FakeBrowser()
+    runner = CaseRunner(browser)
+    case = load_case("id: ai\nname: AI\nsteps:\n  - id: do\n    action: ai\n    instruction: Do something\n")
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assert "no AI actor" in outcome.steps[0]["error"]
+
+    failing = CaseRunner(browser, actor=FakeActor(act_ok=False))
+    outcome = failing.run(load_case("id: ai2\nname: AI2\nsteps:\n  - id: do\n    action: ai\n    instruction: Do something\n"))
+    assert outcome.report["status"] == "failed"
+    assert "could not do it" in outcome.steps[0]["error"]
+
+
+def test_case_on_failure_continue_runs_following_steps():
+    browser = FakeBrowser()
+    runner = CaseRunner(browser)
+    case = load_case(
+        """
+        id: keep-going
+        name: Keep going
+        onFailure: continue
+        steps:
+          - id: bad
+            action: click
+            target: {text: Missing}
+          - id: after
+            action: assert
+            checks:
+              - visibleText: Welcome
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assert [step["status"] for step in outcome.steps] == ["failed", "passed"]

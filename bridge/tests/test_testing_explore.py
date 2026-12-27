@@ -1,0 +1,257 @@
+"""Tests for free exploratory testing with a scripted brain and fake real-GUI browser."""
+
+from __future__ import annotations
+
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.explore import BrainDecision, Budget, Charter, Explorer
+from openskydive_bridge.testing.report import LocalArtifactStore
+
+
+class ExploreBrowser:
+    def __init__(self, pages=None):
+        self.pages = pages or {
+            "https://app.test/": {"title": "Home", "text": "hello", "console": (), "network": ()},
+            "https://app.test/settings": {"title": "Settings", "text": "settings", "console": ("Uncaught TypeError: boom",), "network": ("GET /api/user 500",)},
+            "https://elsewhere.test/": {"title": "Elsewhere", "text": "outside", "console": (), "network": ()},
+        }
+        self.current = "https://app.test/"
+        self.calls: list[tuple] = []
+        self.typed: list[str] = []
+
+    def state(self):
+        return PageState(self.current, self.pages.get(self.current, {}).get("title", ""))
+
+    def observe(self):
+        page = self.pages.get(self.current, {})
+        return Observation(
+            url=self.current,
+            title=page.get("title", ""),
+            text=page.get("text", ""),
+            screenshot=b"\x89PNG\r\n\x1a\nshot",
+            console_errors=tuple(page.get("console", ())),
+            network_errors=tuple(page.get("network", ())),
+        )
+
+    def goto(self, url):
+        self.calls.append(("goto", url))
+        self.current = url
+
+    def wait(self, seconds):
+        self.calls.append(("wait", seconds))
+
+    def refresh(self):
+        self.calls.append(("refresh",))
+
+    def _find(self, **match):
+        for element in self.pages.get(self.current, {}).get("elements", []):
+            if all(element.get(key) == value for key, value in match.items()):
+                return ElementMatch(point=element.get("point", (0.5, 0.5)), description=element.get("text", ""))
+        return None
+
+    def find_text(self, text, *, exact=False, nth=0):
+        return self._find(text=text)
+
+    def find_role(self, role, name=None, *, nth=0):
+        return self._find(role=role, name=name)
+
+    def find_selector(self, selector, *, nth=0):
+        return self._find(selector=selector)
+
+    def find_visual(self, description):
+        return self._find(visual=description)
+
+    def point(self, x, y):
+        return ElementMatch(point=(x, y))
+
+    def click(self, match):
+        self.calls.append(("click", match.point))
+
+    def type_text(self, text):
+        self.typed.append(text)
+
+    def press(self, key):
+        pass
+
+    def scroll(self, direction, amount):
+        pass
+
+    def select(self, match, value):
+        pass
+
+    def upload(self, match, path):
+        pass
+
+    def download(self, match, save_as=None):
+        return save_as
+
+    def read_value(self, match):
+        return ""
+
+    def fixture(self, name):
+        pass
+
+
+class ScriptedBrain:
+    def __init__(self, decisions, *, calls=1, cost=0.0):
+        self.decisions = list(decisions)
+        self.calls = calls
+        self.cost = cost
+        self.contexts = []
+
+    def decide(self, context):
+        self.contexts.append(context)
+        decision = self.decisions.pop(0) if self.decisions else BrainDecision.finish("done")
+        return BrainDecision(
+            kind=decision.kind,
+            instruction=decision.instruction,
+            title=decision.title,
+            summary=decision.summary,
+            expected=decision.expected,
+            actual=decision.actual,
+            severity=decision.severity,
+            confidence=decision.confidence,
+            model_calls=self.calls,
+            cost_usd=self.cost,
+        )
+
+
+class ScriptedActor:
+    def __init__(self, browser, moves=None, *, ok=True, calls=1, cost=0.0):
+        self.browser = browser
+        self.moves = dict(moves or {})
+        self.ok = ok
+        self.calls = calls
+        self.cost = cost
+        self.seen: list[str] = []
+
+    def act(self, instruction, observation, *, context=()):
+        self.seen.append(instruction)
+        if instruction in self.moves:
+            self.browser.current = self.moves[instruction]
+        return ActorResult(ok=self.ok, note="acted", model_calls=self.calls, cost_usd=self.cost)
+
+    def judge(self, instruction, observation):
+        return JudgeResult(passed=True, reason="ok", model_calls=self.calls, cost_usd=self.cost)
+
+
+def charter(**overrides):
+    data = {
+        "name": "Settings exploration",
+        "goal": "Find bugs in settings",
+        "startUrl": "https://app.test/",
+        "allowedOrigins": ["https://app.test"],
+        "budget": {"maxSeconds": 60, "maxSteps": 5, "maxModelCalls": 20, "maxCostUsd": 5},
+    }
+    data.update(overrides)
+    return Charter.from_dict(data)
+
+
+def test_exploration_records_steps_console_and_network_findings_with_evidence(tmp_path):
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser, {"open settings": "https://app.test/settings"}, calls=1, cost=0.01)
+    brain = ScriptedBrain(
+        [
+            BrainDecision.act("open settings", title="Open settings"),
+            BrainDecision.finding("Save button misaligned", expected="aligned", actual="3px off", severity="low", confidence=0.7),
+            BrainDecision.finish("Explored settings"),
+        ],
+        calls=1,
+        cost=0.001,
+    )
+    store = LocalArtifactStore(tmp_path, "run-1")
+    events: list[dict] = []
+    explorer = Explorer(browser, actor, brain, artifacts=store, events=events.append, clock=lambda: 0.0)
+
+    result = explorer.run(charter())
+
+    assert result.status == "completed"
+    assert result.stop_reason == "finished"
+    assert result.summary == "Explored settings"
+    assert len(result.steps) == 1
+    assert result.steps[0]["step_id"] == "explore-1"
+    assert result.steps[0]["title"] == "Open settings"
+    assert result.steps[0]["status"] == "passed"
+    assert result.steps[0]["url"] == "https://app.test/settings"
+    titles = [finding["title"] for finding in result.findings]
+    assert any("Console error" in title for title in titles)
+    assert any("Network error" in title for title in titles)
+    assert "Save button misaligned" in titles
+    assert result.findings[-1]["data"]["source"] == "ai"
+    assert all(finding["status"] == "suspected" for finding in result.findings)
+    assert all(finding["data"]["artifact_ids"] for finding in result.findings)
+    assert len(store.manifest()) == len(result.findings)
+    assert result.coverage == ["https://app.test/", "https://app.test/settings"]
+    assert result.usage == {"model_calls": 4, "cost_usd": 0.013}
+    # Page text reaches the brain as plain observation data.
+    assert brain.contexts[0].observation.text == "hello"
+    assert "settings" in brain.contexts[1].observation.text
+
+
+def test_exploration_budget_stops_and_never_issues_more_actions():
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser, calls=1)
+    brain = ScriptedBrain([BrainDecision.act(f"step {n}") for n in range(10)], calls=1)
+    explorer = Explorer(browser, actor, brain, clock=lambda: 0.0)
+    result = explorer.run(charter(budget={"maxSteps": 2, "maxSeconds": 60, "maxModelCalls": 20, "maxCostUsd": 5}))
+    assert result.stop_reason == "max_steps"
+    assert len(result.steps) == 2
+    assert "step budget" in result.summary
+
+
+def test_exploration_stops_when_leaving_allowed_origins_and_records_safety_finding():
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser, {"go away": "https://elsewhere.test/"}, calls=1)
+    brain = ScriptedBrain([BrainDecision.act("go away", title="Go away"), BrainDecision.act("should not run")], calls=1)
+    explorer = Explorer(browser, actor, brain, clock=lambda: 0.0)
+    result = explorer.run(charter())
+    assert result.status == "stopped"
+    assert result.stop_reason == "outside_allowed_origins"
+    assert len(result.steps) == 1
+    assert actor.seen == ["go away"]
+    safety = [finding for finding in result.findings if finding["data"]["source"] == "safety"]
+    assert len(safety) == 1
+    assert safety[0]["severity"] == "high"
+
+
+def test_exploration_rejects_start_url_outside_origins_without_navigation():
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser)
+    brain = ScriptedBrain([])
+    explorer = Explorer(browser, actor, brain, clock=lambda: 0.0)
+    result = explorer.run(charter(startUrl="https://elsewhere.test/"))
+    assert result.status == "failed"
+    assert result.stop_reason == "outside_allowed_origins"
+    assert browser.calls == []
+
+
+def test_exploration_respects_time_and_model_call_budgets():
+    now = [0.0]
+
+    def clock():
+        return now[0]
+
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser, {"slow": "https://app.test/"}, calls=5)
+    brain = ScriptedBrain([BrainDecision.act("slow"), BrainDecision.act("again")], calls=1, cost=0.5)
+    explorer = Explorer(browser, actor, brain, clock=clock)
+    # Each iteration advances the clock by 4 seconds.
+    original = actor.act
+
+    def act(instruction, observation, *, context=()):
+        now[0] += 4
+        return original(instruction, observation, context=context)
+
+    actor.act = act  # type: ignore[method-assign]
+    result = explorer.run(charter(budget={"maxSteps": 10, "maxSeconds": 3, "maxModelCalls": 50, "maxCostUsd": 5}))
+    assert result.stop_reason == "max_seconds"
+    assert len(result.steps) == 1
+
+    browser2 = ExploreBrowser()
+    actor2 = ScriptedActor(browser2, calls=5)
+    brain2 = ScriptedBrain([BrainDecision.act("one"), BrainDecision.act("two")], calls=1, cost=0.5)
+    result2 = Explorer(browser2, actor2, brain2, clock=lambda: 0.0).run(
+        charter(budget={"maxSteps": 10, "maxSeconds": 60, "maxModelCalls": 4, "maxCostUsd": 5})
+    )
+    assert result2.stop_reason == "max_model_calls"
+    assert len(result2.steps) == 1
+    assert result2.usage["model_calls"] == 6  # the overshooting call is still recorded

@@ -1,0 +1,412 @@
+"""Runs configured YAML test cases against a real-GUI browser adapter."""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping, Sequence
+from urllib.parse import urljoin, urlsplit
+
+from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observation
+from .case_model import Check, Locator, Step, TestCase, substitute
+from .locators import LocatorError, resolve_target
+from .safety import SessionPolicy
+
+
+@dataclass
+class StepOutcome:
+    report: dict[str, Any]
+    assertions: list[dict[str, Any]] = field(default_factory=list)
+    usage_calls: int = 0
+    usage_cost_usd: float = 0.0
+
+
+@dataclass
+class CaseOutcome:
+    report: dict[str, Any]
+    steps: list[dict[str, Any]]
+    usage_calls: int = 0
+    usage_cost_usd: float = 0.0
+
+
+class StepFailed(Exception):
+    pass
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _png_mime(data: bytes) -> tuple[str, str]:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", "png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg", "jpg"
+    return "application/octet-stream", "bin"
+
+
+def _substitute_step(step: Step, variables: Mapping[str, str]) -> Step:
+    data = substitute(step.to_dict(), variables)
+    # Step ids were validated already; keep the original index-independent id.
+    data["id"] = step.id
+    return Step.from_dict(data, 1, "step")
+
+
+def _match_text(actual: str, expected: str, *, exact: bool) -> bool:
+    return actual.strip() == expected.strip() if exact else expected in actual
+
+
+def _check_url_or_title(kind: str, expected: Any, actual: str) -> tuple[bool, str]:
+    spec = expected if isinstance(expected, Mapping) else {"equals": expected}
+    if "contains" in spec:
+        ok = str(spec["contains"]) in actual
+    elif "regex" in spec:
+        ok = re.search(str(spec["regex"]), actual) is not None
+    else:
+        ok = actual == str(spec.get("equals", expected))
+    return ok, f"{kind}: expected {expected!r}, got {actual!r}"
+
+
+class CaseRunner:
+    """Executes one configured test case, emitting step/assertion evidence and report fragments."""
+
+    def __init__(
+        self,
+        browser: BrowserApp,
+        *,
+        actor: AiActor | None = None,
+        artifacts: ArtifactSink | None = None,
+        events: Callable[[dict[str, Any]], None] | None = None,
+        policy: SessionPolicy | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], str] = _iso_now,
+    ):
+        self.browser = browser
+        self.actor = actor
+        self.artifacts = artifacts
+        self.emit = events or (lambda _event: None)
+        self.policy = policy
+        self.clock = clock
+        self.wall_clock = wall_clock
+
+    def _save_screenshot(self, observation: Observation, *, step_key: str, filename: str, finding_key: str | None = None) -> dict[str, Any] | None:
+        if self.artifacts is None or not observation.screenshot:
+            return None
+        mime, extension = _png_mime(observation.screenshot)
+        if mime == "application/octet-stream":
+            extension = "img"
+        return self.artifacts.add(
+            observation.screenshot,
+            kind="screenshot",
+            filename=f"{filename}.{extension}",
+            mime=mime,
+            step_key=step_key,
+            finding_key=finding_key,
+        )
+
+    def _evaluate_checks(self, checks: Sequence[Check], observation: Observation, *, step_key: str) -> tuple[list[dict[str, Any]], int, float]:
+        results: list[dict[str, Any]] = []
+        calls = 0
+        cost = 0.0
+        for check in checks:
+            kind = "visibleText" if check.kind == "textVisible" else check.kind
+            if kind in ("url", "title"):
+                actual = observation.url if kind == "url" else observation.title
+                passed, message = _check_url_or_title(kind, check.value, actual)
+                expected = check.value
+                actual_out: Any = actual
+            elif kind == "visibleText":
+                passed = _match_text(observation.text, str(check.value), exact=check.exact)
+                expected = check.value
+                actual_out = f"text{' (exact)' if check.exact else ''} present" if passed else "text not found"
+                message = f"visibleText: expected {check.value!r}, {'found' if passed else 'not found'}"
+            elif kind == "elementVisible":
+                try:
+                    resolved = resolve_target(check.locator, self.browser)  # type: ignore[arg-type]
+                    passed = True
+                    actual_out = resolved.trace()
+                    message = f"elementVisible: found {resolved.used.describe()}"
+                except LocatorError as error:
+                    passed = False
+                    actual_out = {"attempts": error.attempts}
+                    message = str(error)
+                expected = check.locator.describe() if check.locator else ""
+            elif kind == "elementValue":
+                try:
+                    resolved = resolve_target(check.locator, self.browser)  # type: ignore[arg-type]
+                    value = self.browser.read_value(resolved.match)
+                    passed = _match_text(value, str(check.value), exact=check.exact)
+                    actual_out = value
+                    message = f"elementValue: expected {check.value!r}, got {value!r}"
+                except LocatorError as error:
+                    passed = False
+                    actual_out = {"attempts": error.attempts}
+                    message = str(error)
+                expected = check.value
+            elif kind == "aiVisual":
+                if self.actor is None:
+                    passed = False
+                    actual_out = "no AI actor configured"
+                    message = "aiVisual: no AI actor configured"
+                    expected = check.value
+                else:
+                    judged = self.actor.judge(str(check.value), observation)
+                    calls += judged.model_calls
+                    cost += judged.cost_usd
+                    passed = judged.passed
+                    actual_out = judged.reason
+                    expected = check.value
+                    message = f"aiVisual: {judged.reason}" if judged.reason else "aiVisual check"
+            else:  # pragma: no cover - validation rejects unknown kinds
+                passed = False
+                actual_out = None
+                expected = None
+                message = f"unknown check {kind}"
+            assertion = {"kind": kind, "expected": expected, "actual": actual_out, "passed": passed, "message": message}
+            results.append(assertion)
+            self.emit({"type": "assertion", "step": step_key, **assertion})
+        return results, calls, cost
+
+    def _perform(self, step: Step, case: TestCase, *, variables: Mapping[str, str]) -> tuple[StepOutcome, dict[str, Any]]:
+        """Run one resolved step. Returns the outcome and a small info dict for report context."""
+        browser = self.browser
+        assertions: list[dict[str, Any]] = []
+        info: dict[str, Any] = {}
+        calls = 0
+        cost = 0.0
+        result: dict[str, Any] = {}
+        started = self.wall_clock()
+        start_monotonic = self.clock()
+        self.emit({"type": "step_started", "case": case.id, "step": step.id, "action": step.action, "title": step.title})
+
+        def outcome(status: str, *, error: str = "", assertions_done: list[dict[str, Any]] | None = None, usage_calls: int = 0, usage_cost: float = 0.0) -> StepOutcome:
+            state = browser.state()
+            final_status = status
+            final_error = error
+            if status == "passed" and self.policy is not None:
+                refusal = self.policy.refusal_for_url(state.url)
+                if refusal is not None:
+                    final_status = "failed"
+                    final_error = f"Not run: browser left the allowed origins: {refusal}"
+            report = {
+                "step_id": f"{case.id}-{step.id}",
+                "case_key": case.id,
+                "seq": info.get("seq", 0),
+                "action": step.action,
+                "title": step.title,
+                "status": final_status,
+                "url": state.url,
+                "page_title": state.title,
+                "locator": step.target.to_dict() if step.target is not None else {},
+                "result": result,
+                "error": final_error,
+                "started_at": started,
+                "ended_at": self.wall_clock(),
+                "duration_ms": int(max(0.0, self.clock() - start_monotonic) * 1000),
+                "assertions": assertions_done if assertions_done is not None else assertions,
+            }
+            self.emit({"type": "step_finished", "case": case.id, "step": step.id, "status": final_status, "error": final_error})
+            return StepOutcome(report=report, assertions=report["assertions"], usage_calls=usage_calls, usage_cost_usd=usage_cost)
+
+        try:
+            if self.policy is not None:
+                refusal = self.policy.refusal_for_step(step, case)
+                if refusal is not None:
+                    raise StepFailed(f"Not run: {refusal}")
+            if step.action == "goto":
+                assert step.url is not None
+                target_url = urljoin(case.base_url, step.url) if not urlsplit(step.url).scheme else step.url
+                if self.policy is not None:
+                    refusal = self.policy.refusal_for_url(target_url)
+                    if refusal is not None:
+                        raise StepFailed(f"Not run: {refusal}")
+                result["url"] = target_url
+                browser.goto(target_url)
+            elif step.action == "wait":
+                seconds = float(step.params.get("seconds", 0))
+                result["seconds"] = seconds
+                browser.wait(seconds)
+            elif step.action == "refresh":
+                browser.refresh()
+            elif step.action == "click":
+                assert step.target is not None
+                resolved = resolve_target(step.target, browser)
+                result["locator"] = resolved.trace()
+                browser.click(resolved.match)
+            elif step.action == "type":
+                assert step.text is not None
+                if step.target is not None:
+                    resolved = resolve_target(step.target, browser)
+                    result["locator"] = resolved.trace()
+                    type_into = getattr(browser, "type_into", None)
+                    if callable(type_into):
+                        type_into(resolved.match, step.text)
+                    else:
+                        browser.click(resolved.match)
+                        browser.type_text(step.text)
+                else:
+                    browser.type_text(step.text)
+                # Never put typed text (it may be a password or token) in the report.
+                result["typed_length"] = len(step.text)
+            elif step.action == "press":
+                assert step.key is not None
+                result["key"] = step.key
+                browser.press(step.key)
+            elif step.action == "scroll":
+                browser.scroll(str(step.params.get("direction", "down")), int(step.params.get("amount", 500)))
+            elif step.action == "select":
+                assert step.target is not None
+                resolved = resolve_target(step.target, browser)
+                result["locator"] = resolved.trace()
+                value = str(step.params["value"])
+                browser.select(resolved.match, value)
+                result["value"] = value
+            elif step.action == "upload":
+                assert step.target is not None
+                resolved = resolve_target(step.target, browser)
+                result["locator"] = resolved.trace()
+                browser.upload(resolved.match, str(step.params["path"]))
+            elif step.action == "download":
+                assert step.target is not None
+                resolved = resolve_target(step.target, browser)
+                result["locator"] = resolved.trace()
+                save_as = step.params.get("saveAs")
+                downloaded = browser.download(resolved.match, str(save_as) if save_as is not None else None)
+                if downloaded is not None:
+                    result["saved"] = str(downloaded)
+            elif step.action == "ai":
+                if self.actor is None:
+                    raise StepFailed("no AI actor configured for an ai step")
+                assert step.instruction is not None
+                if self.policy is not None:
+                    refusal = self.policy.refusal_for_instruction(step.instruction)
+                    if refusal is not None:
+                        raise StepFailed(f"Not run: {refusal}")
+                observation = browser.observe()
+                acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
+                calls += acted.model_calls
+                cost += acted.cost_usd
+                result["ai"] = {"ok": acted.ok, "note": acted.note, **acted.data}
+                if not acted.ok:
+                    raise StepFailed(acted.note or "AI step failed")
+            elif step.action == "assert":
+                observation = browser.observe()
+                assertions, check_calls, check_cost = self._evaluate_checks(step.checks, observation, step_key=step.id)
+                calls += check_calls
+                cost += check_cost
+                result["checks"] = len(assertions)
+                failed = [item for item in assertions if not item["passed"]]
+                if failed:
+                    raise StepFailed("; ".join(item["message"] for item in failed))
+            elif step.action == "fixture":
+                browser.fixture(str(step.params["name"]))
+            else:  # pragma: no cover
+                raise StepFailed(f"unsupported action {step.action}")
+        except (StepFailed, LocatorError) as error:
+            error_text = str(error)
+            if isinstance(error, LocatorError):
+                result["locator"] = {"matched": None, "attempts": error.attempts}
+            return outcome("failed", error=error_text, usage_calls=calls, usage_cost=cost)
+        except Exception as error:
+            return outcome("failed", error=f"{type(error).__name__}: {error}", usage_calls=calls, usage_cost=cost)
+        return outcome("passed", usage_calls=calls, usage_cost=cost)
+
+    def run(self, case: TestCase, *, variables: Mapping[str, str] | None = None, seq_start: int = 0) -> CaseOutcome:
+        merged = {**{key: str(value) for key, value in case.variables.items()}, **{key: str(value) for key, value in (variables or {}).items()}}
+        # Validate placeholders before touching the browser.
+        replaced_setup = [_substitute_step(step, merged) for step in case.setup]
+        replaced_steps = [_substitute_step(step, merged) for step in case.steps]
+        replaced_teardown = [_substitute_step(step, merged) for step in case.teardown]
+
+        started = self.wall_clock()
+        started_monotonic = self.clock()
+        steps_out: list[dict[str, Any]] = []
+        total_calls = 0
+        total_cost = 0.0
+        failed = False
+        failure_summary = ""
+        seq = seq_start
+        self.emit({"type": "case_started", "case": case.id, "name": case.name})
+
+        def timed_out(phase: str) -> bool:
+            nonlocal failed, failure_summary
+            if self.clock() - started_monotonic <= case.timeout:
+                return False
+            failed = True
+            failure_summary = failure_summary or f"case timed out after {case.timeout:g}s ({phase})"
+            self.emit({"type": "case_timeout", "case": case.id, "phase": phase})
+            return True
+
+        def run_group(group: list[Step], *, phase: str, stop_on_failure: bool) -> bool:
+            nonlocal seq, total_calls, total_cost, failed, failure_summary
+            group_ok = True
+            for step in group:
+                if timed_out(phase):
+                    return False
+                seq += 1
+                runner = self._perform(step, case, variables=merged)
+                runner.report["seq"] = seq
+                total_calls += runner.usage_calls
+                total_cost += runner.usage_cost_usd
+                steps_out.append(runner.report)
+                if runner.report["status"] == "failed":
+                    if not step.optional:
+                        failed = True
+                        group_ok = False
+                        failure_summary = failure_summary or runner.report["error"]
+                    key = f"{case.id}-{step.id}"
+                    try:
+                        observation = self.browser.observe()
+                        saved = self._save_screenshot(observation, step_key=key, filename=f"{key}-fail")
+                        if saved is not None:
+                            runner.report["result"]["screenshot"] = saved["artifact_id"]
+                    except Exception:
+                        pass
+                    if not step.optional and stop_on_failure:
+                        return False
+            return group_ok
+
+        # Setup failure skips main steps but still runs teardown.
+        setup_ok = run_group(replaced_setup, phase="setup", stop_on_failure=case.on_failure == "stop")
+        if setup_ok and not failed:
+            for step in replaced_steps:
+                if not run_group([step], phase="steps", stop_on_failure=case.on_failure == "stop") and case.on_failure == "stop":
+                    break
+                if failed and case.on_failure == "stop":
+                    break
+        # Always run teardown, even after a failure or timeout.
+        run_group(replaced_teardown, phase="teardown", stop_on_failure=True)
+
+        status = "failed" if failed else "passed"
+        duration_ms = int(max(0.0, self.clock() - started_monotonic) * 1000)
+        report = {
+            "case_key": case.id,
+            "name": case.name,
+            "status": status,
+            "summary": failure_summary if status == "failed" else f"{len(replaced_steps)} step(s) passed",
+            "started_at": started,
+            "ended_at": self.wall_clock(),
+            "duration_ms": duration_ms,
+            "data": {
+                "description": case.description,
+                "priority": case.priority,
+                "tags": list(case.tags),
+                "browser": case.browser,
+                "profile": case.profile,
+                "usage": {"model_calls": total_calls, "cost_usd": round(total_cost, 6)},
+                "step_count": len(steps_out),
+            },
+        }
+        self.emit({"type": "case_finished", "case": case.id, "status": status, "summary": report["summary"]})
+        return CaseOutcome(report=report, steps=steps_out, usage_calls=total_calls, usage_cost_usd=total_cost)
+
+    def run_many(self, cases: Sequence[TestCase], *, variables: Mapping[str, str] | None = None) -> tuple[list[CaseOutcome], list[dict[str, Any]]]:
+        outcomes: list[CaseOutcome] = []
+        steps: list[dict[str, Any]] = []
+        for case in cases:
+            outcome = self.run(case, variables=variables, seq_start=len(steps))
+            outcomes.append(outcome)
+            steps.extend(outcome.steps)
+        return outcomes, steps

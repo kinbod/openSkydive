@@ -15,6 +15,7 @@ pub struct NativeText {
 pub struct MenuText {
     pub open: String,
     pub history: String,
+    pub testing: String,
     pub settings: String,
     permissions: String,
     setup: String,
@@ -26,6 +27,7 @@ pub struct MenuText {
 #[derive(Debug, Deserialize)]
 pub struct WindowText {
     pub settings: String,
+    pub testing: String,
     pub welcome: String,
 }
 
@@ -88,7 +90,7 @@ mod tests {
         assert!(listed().len() > 1);
         for language in listed() {
             let NativeText { menu, windows } = native_text(language);
-            for words in [&menu.open, &menu.history, &menu.settings, &menu.quit, &menu.hide_mascot, &windows.settings, &windows.welcome] {
+            for words in [&menu.open, &menu.history, &menu.testing, &menu.settings, &menu.quit, &menu.hide_mascot, &windows.settings, &windows.testing, &windows.welcome] {
                 assert!(!words.trim().is_empty(), "{language:?}");
             }
             assert!(menu.update("9.8.7").contains("9.8.7") && !menu.update("9.8.7").contains('{'), "{language:?}");

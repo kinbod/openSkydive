@@ -1,0 +1,240 @@
+/** Texts for the testing window (English and Simplified Chinese). */
+export interface TestingText {
+  title: string;
+  cases: string;
+  newCase: string;
+  importYaml: string;
+  exportYaml: string;
+  form: string;
+  yaml: string;
+  applyYaml: string;
+  save: string;
+  saved: string;
+  invalidYaml: string;
+  caseName: string;
+  caseId: string;
+  baseUrl: string;
+  tags: string;
+  priority: string;
+  steps: string;
+  addStep: string;
+  remove: string;
+  up: string;
+  down: string;
+  action: string;
+  titleField: string;
+  locator: string;
+  locatorText: string;
+  locatorRole: string;
+  locatorSelector: string;
+  locatorVisual: string;
+  locatorPoint: string;
+  roleName: string;
+  pointX: string;
+  pointY: string;
+  addFallback: string;
+  fallback: string;
+  textField: string;
+  urlField: string;
+  keyField: string;
+  instructionField: string;
+  valueField: string;
+  pathField: string;
+  secondsField: string;
+  nameField: string;
+  optional: string;
+  checks: string;
+  addCheck: string;
+  checkKind: string;
+  checkValue: string;
+  session: string;
+  mode: string;
+  modeCases: string;
+  modeExplore: string;
+  modeMixed: string;
+  goal: string;
+  allowedOrigins: string;
+  maxSeconds: string;
+  maxSteps: string;
+  maxModelCalls: string;
+  maxCost: string;
+  backendUrl: string;
+  backendToken: string;
+  upload: string;
+  allowRisky: string;
+  start: string;
+  stop: string;
+  loadReport: string;
+  report: string;
+  findings: string;
+  noFindings: string;
+  runnerMissing: string;
+  project: string;
+  description: string;
+  variables: string;
+  teardown: string;
+  setup: string;
+  noSelection: string;
+}
+
+const EN: TestingText = {
+  title: "openSkydive Testing",
+  cases: "Test cases",
+  newCase: "New case",
+  importYaml: "Import YAML",
+  exportYaml: "Export YAML",
+  form: "Form",
+  yaml: "YAML",
+  applyYaml: "Apply YAML",
+  save: "Save project",
+  saved: "Saved locally",
+  invalidYaml: "Invalid case",
+  caseName: "Case name",
+  caseId: "Case ID",
+  baseUrl: "Base URL",
+  tags: "Tags",
+  priority: "Priority",
+  steps: "Steps",
+  addStep: "Add step",
+  remove: "Remove",
+  up: "Up",
+  down: "Down",
+  action: "Action",
+  titleField: "Title",
+  locator: "Locator",
+  locatorText: "Text",
+  locatorRole: "Role + name",
+  locatorSelector: "CSS selector",
+  locatorVisual: "Visual description",
+  locatorPoint: "Point (x, y in 0..1)",
+  roleName: "Accessible name",
+  pointX: "X",
+  pointY: "Y",
+  addFallback: "Add fallback locator",
+  fallback: "Fallback",
+  textField: "Text",
+  urlField: "URL",
+  keyField: "Key",
+  instructionField: "AI instruction",
+  valueField: "Value",
+  pathField: "File path",
+  secondsField: "Seconds",
+  nameField: "Name",
+  optional: "Optional",
+  checks: "Checks",
+  addCheck: "Add check",
+  checkKind: "Check type",
+  checkValue: "Expected value",
+  session: "Test session",
+  mode: "Run mode",
+  modeCases: "Configured cases",
+  modeExplore: "Free exploration",
+  modeMixed: "Cases, then exploration",
+  goal: "Exploration charter",
+  allowedOrigins: "Allowed origins (one per line)",
+  maxSeconds: "Time budget (s)",
+  maxSteps: "Step budget",
+  maxModelCalls: "Model-call budget",
+  maxCost: "Cost budget (USD)",
+  backendUrl: "Backend URL",
+  backendToken: "Project token",
+  upload: "Upload results to backend",
+  allowRisky: "Allow risky actions (send, delete, pay, submit)",
+  start: "Start test session",
+  stop: "Stop test session",
+  loadReport: "Load report JSON",
+  report: "Report / findings",
+  findings: "Findings",
+  noFindings: "No findings loaded",
+  runnerMissing: "The testing runner is not connected in this build. Cases are saved locally and can be exported as YAML.",
+  project: "Project",
+  description: "Description",
+  variables: "Variables",
+  teardown: "Teardown",
+  setup: "Setup",
+  noSelection: "Select or create a test case.",
+};
+
+const ZH: TestingText = {
+  ...EN,
+  title: "openSkydive 测试",
+  cases: "测试用例",
+  newCase: "新建用例",
+  importYaml: "导入 YAML",
+  exportYaml: "导出 YAML",
+  form: "表单",
+  yaml: "YAML",
+  applyYaml: "应用 YAML",
+  save: "保存项目",
+  saved: "已保存到本地",
+  invalidYaml: "用例无效",
+  caseName: "用例名称",
+  caseId: "用例 ID",
+  baseUrl: "基础 URL",
+  tags: "标签",
+  priority: "优先级",
+  steps: "步骤",
+  addStep: "添加步骤",
+  remove: "删除",
+  up: "上移",
+  down: "下移",
+  action: "动作",
+  titleField: "标题",
+  locator: "定位方式",
+  locatorText: "文本",
+  locatorRole: "角色 + 名称",
+  locatorSelector: "CSS 选择器",
+  locatorVisual: "视觉描述",
+  locatorPoint: "坐标（0..1）",
+  roleName: "可访问名称",
+  pointX: "X",
+  pointY: "Y",
+  addFallback: "添加兜底定位",
+  fallback: "兜底",
+  textField: "文本",
+  urlField: "URL",
+  keyField: "按键",
+  instructionField: "AI 指令",
+  valueField: "值",
+  pathField: "文件路径",
+  secondsField: "秒数",
+  nameField: "名称",
+  optional: "可选步骤",
+  checks: "断言",
+  addCheck: "添加断言",
+  checkKind: "断言类型",
+  checkValue: "期望值",
+  session: "测试会话",
+  mode: "运行模式",
+  modeCases: "配置用例",
+  modeExplore: "自由探索",
+  modeMixed: "先跑用例再自由探索",
+  goal: "探索宪章",
+  allowedOrigins: "允许的 Origin（每行一个）",
+  maxSeconds: "时间预算（秒）",
+  maxSteps: "步骤预算",
+  maxModelCalls: "模型调用预算",
+  maxCost: "费用预算（USD）",
+  backendUrl: "后端地址",
+  backendToken: "项目 Token",
+  upload: "上传结果到后端",
+  allowRisky: "允许风险操作（发送、删除、支付、提交）",
+  start: "开始测试会话",
+  stop: "停止测试会话",
+  loadReport: "载入报告 JSON",
+  report: "报告 / 发现",
+  findings: "发现",
+  noFindings: "尚未载入发现",
+  runnerMissing: "当前构建尚未接入测试运行器。用例会保存在本地，并可导出为 YAML。",
+  project: "项目",
+  description: "描述",
+  variables: "变量",
+  teardown: "清理步骤",
+  setup: "准备步骤",
+  noSelection: "请选择或新建测试用例。",
+};
+
+export function testingText(tag?: string): TestingText {
+  const resolved = tag ?? (typeof document !== "undefined" ? document.documentElement.lang : "") ?? (typeof navigator !== "undefined" ? navigator.language : "");
+  return resolved.toLowerCase().startsWith("zh") ? ZH : EN;
+}

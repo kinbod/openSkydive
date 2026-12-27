@@ -56,10 +56,18 @@ const BAR: &str = "bar";
 const INK: &str = "ink";
 const CHIP: &str = "chip";
 const SETTINGS: &str = "settings";
+const TESTING: &str = "testing";
 const MASCOT: &str = "mascot";
 const HIDE_MASCOT: &str = "hide-mascot";
 const WELCOME: &str = "welcome";
 const ESCAPE: &str = "Escape";
+
+struct TestingProcess {
+    #[cfg(unix)]
+    pid: u32,
+    #[cfg(windows)]
+    job: crate::job::Job,
+}
 
 struct Core {
     agent: Arc<Agent>,
@@ -127,6 +135,10 @@ struct Core {
     update_nudge: mpsc::Sender<Wake>,
     /// The edge ring and whether the guide ink is up, as last asked by the overlay. Used on the main thread only.
     marks: Mutex<Marks>,
+    /// Local queue for AI Web testing reports and evidence artifacts.
+    testing_queue: PathBuf,
+    /// The running testing session process, if any; used to stop it and reject concurrent sessions.
+    testing_process: Mutex<Option<TestingProcess>>,
 }
 
 fn now_ms() -> u64 {
@@ -1941,7 +1953,7 @@ fn setup_is_needed(
     granted: impl FnOnce() -> bool,
 ) -> bool {
     let unseen = !mac && !settings.setup_seen;
-    unseen || (!settings.model.is_demo() && !(model_is_ready(settings, shell, vault) && granted()))
+    unseen || !(settings.model.is_demo() || model_is_ready(settings, shell, vault) && granted())
 }
 
 /// Whether the model in use has its key, or its address when it is a server of the person's own.
@@ -2078,8 +2090,182 @@ async fn open_settings(app: AppHandle, pane: Option<String>) {
     show_settings(&app, pane.as_deref().unwrap_or("models"));
 }
 
+/// Async: building a window from a sync command can deadlock on Windows.
+#[tauri::command]
+async fn open_testing(app: AppHandle) {
+    show_testing(&app);
+}
+
+fn remember_testing_token(token: &str) -> Option<String> {
+    let trimmed = token.trim();
+    if !trimmed.is_empty() {
+        if let Err(error) = SystemVault.set(keys::TESTING_BACKEND_TOKEN, trimmed) {
+            eprintln!("openSkydive: could not save the testing backend token in the keychain: {error}");
+        }
+        return Some(trimmed.to_string());
+    }
+    keys::find_key(keys::TESTING_BACKEND_TOKEN, &login_env::lookup, &SystemVault)
+}
+
+fn run_testing_process(app: &AppHandle, invocation: Invocation, emit_events: bool, track_session: bool) -> Result<serde_json::Value, String> {
+    let mut command = invocation.command();
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::backend::CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|error| format!("Could not start the testing runner: {error}"))?;
+    #[cfg(windows)]
+    let job = crate::job::Job::of(&child, crate::job::Ends::WithUs).map_err(|error| {
+        let _ = child.kill();
+        format!("Could not contain the testing runner: {error}")
+    })?;
+    if track_session {
+        let core = app.state::<Core>();
+        *core.testing_process.lock().unwrap() = Some(TestingProcess {
+            #[cfg(unix)]
+            pid: child.id(),
+            #[cfg(windows)]
+            job,
+        });
+    }
+    let mut last = String::new();
+    let mut read_error: Option<String> = None;
+    if let Some(stdout) = child.stdout.take() {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(stdout).lines() {
+            match line {
+                Ok(line) => {
+                    if line.trim().is_empty() {
+                        continue;
+                    }
+                    if emit_events {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
+                            if value.get("event").is_some() {
+                                let _ = app.emit_to(TESTING, "testing-event", value);
+                                continue;
+                            }
+                        }
+                    }
+                    last = line;
+                }
+                Err(error) => {
+                    read_error = Some(format!("Could not read testing runner output: {error}"));
+                    break;
+                }
+            }
+        }
+    }
+    let output = child.wait_with_output();
+    if track_session {
+        app.state::<Core>().testing_process.lock().unwrap().take();
+    }
+    if let Some(error) = read_error {
+        return Err(error);
+    }
+    let output = output.map_err(|error| format!("Testing runner wait failed: {error}"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !last.is_empty() {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&last) {
+            if output.status.success() || value.is_object() {
+                return Ok(value);
+            }
+        }
+    }
+    let detail = stderr.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("the testing runner printed nothing");
+    Err(detail.chars().take(500).collect())
+}
+
+/// Stops the running testing session and its browser process tree, if any.
+#[tauri::command]
+fn stop_testing_session(app: AppHandle) -> Result<bool, String> {
+    let process = app.state::<Core>().testing_process.lock().unwrap().take();
+    let Some(process) = process else { return Ok(false); };
+    #[cfg(windows)]
+    process.job.end();
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(process.pid as i32), libc::SIGKILL);
+    }
+    #[cfg(not(any(windows, unix)))]
+    let _ = process;
+    let _ = app.emit_to(TESTING, "testing-event", serde_json::json!({"event": {"type": "run_stopped"}}));
+    Ok(true)
+}
+
+fn testing_invocation(app: &AppHandle, mut invocation: Invocation, token: Option<&str>) -> Invocation {
+    let base = bridge_invocation(app);
+    invocation.env = base.env;
+    if let Some(token) = token.filter(|value| !value.trim().is_empty()) {
+        invocation.env.push(("OPENSKYDIVE_BACKEND_TOKEN".into(), token.to_string()));
+    }
+    invocation
+}
+
+/// Runs a configured-case and/or exploratory testing session in the bridge and stores its report locally.
+#[tauri::command]
+async fn start_testing_session(app: AppHandle, mut request: serde_json::Value) -> Result<serde_json::Value, String> {
+    if app.state::<Core>().testing_process.lock().unwrap().is_some() {
+        return Err("A testing session is already running".into());
+    }
+    let token = request.get("token").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+    if let Some(fields) = request.as_object_mut() {
+        fields.remove("token");
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if app.state::<Core>().testing_process.lock().unwrap().is_some() {
+            return Err("A testing session is already running".into());
+        }
+        let core = app.state::<Core>();
+        let queue = core.testing_queue.clone();
+        let requests = queue.join("requests");
+        std::fs::create_dir_all(&requests).map_err(|error| format!("Could not create testing queue: {error}"))?;
+        let request_path = requests.join(format!("request-{}.json", now_ms()));
+        let body = serde_json::to_string(&request).map_err(|error| format!("Invalid testing request: {error}"))?;
+        std::fs::write(&request_path, body).map_err(|error| format!("Could not save testing request: {error}"))?;
+        let dir = bridge_dir(app.path().resource_dir().ok());
+        let effective_token = remember_testing_token(&token);
+        let invocation = Invocation::testing_runner(&dir, &request_path, &queue, cfg!(windows));
+        let invocation = testing_invocation(&app, invocation, effective_token.as_deref());
+        let result = run_testing_process(&app, invocation, true, true);
+        let _ = std::fs::remove_file(&request_path);
+        result
+    })
+    .await
+    .map_err(|error| format!("Testing runner task failed: {error}"))?
+}
+
+/// Uploads pending local testing reports and evidence to the configured backend.
+#[tauri::command]
+async fn upload_testing_reports(app: AppHandle, url: String, token: String) -> Result<serde_json::Value, String> {
+    if url.trim().is_empty() {
+        return Err("Set a backend URL first".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(effective_token) = remember_testing_token(&token) else {
+            return Err("Set the backend project token first".into());
+        };
+        let core = app.state::<Core>();
+        let queue = core.testing_queue.clone();
+        std::fs::create_dir_all(&queue).map_err(|error| format!("Could not open testing queue: {error}"))?;
+        let dir = bridge_dir(app.path().resource_dir().ok());
+        let invocation = Invocation::testing_upload(&dir, &queue, &url, cfg!(windows));
+        let invocation = testing_invocation(&app, invocation, Some(&effective_token));
+        run_testing_process(&app, invocation, false, false)
+    })
+    .await
+    .map_err(|error| format!("Testing upload task failed: {error}"))?
+}
+
 // ---- windows, tray, shortcuts ---------------------------------------------
 
+// `testing_invocation` builds the child environment from the saved settings (model keys are only passed in the child's environment).
 /// Whether the browser's own keys, F5 and Ctrl+R among them, work in our windows on Windows: only while developing. A
 /// page loaded again loses what it shows. `keepPage` (src/ui/keepPage.ts) does the same for the menu, on every system.
 const RELOADS: bool = cfg!(debug_assertions);
@@ -2097,6 +2283,22 @@ fn show_settings(app: &AppHandle, pane: &str) {
         .browser_accelerator_keys(RELOADS)
         .inner_size(860.0, 620.0)
         .min_inner_size(720.0, 520.0)
+        .build()
+        .map(|w| w.set_focus());
+}
+
+/// Opens the AI testing workspace: configured YAML/form cases and charter-driven free exploration.
+fn show_testing(app: &AppHandle) {
+    if let Some(existing) = window(app, TESTING) {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(app, TESTING, WebviewUrl::App("index.html?view=testing".into()))
+        .title(native_text_now(app).windows.testing)
+        .browser_accelerator_keys(RELOADS)
+        .inner_size(1180.0, 800.0)
+        .min_inner_size(860.0, 600.0)
         .build()
         .map(|w| w.set_focus());
 }
@@ -2483,7 +2685,7 @@ fn refresh_native_text(app: &AppHandle, language: UiLanguage) {
     refresh_tray(app);
     let words = native_text(language);
     let renamed = app.state::<MascotMenu>().hide.set_text(words.menu.hide_mascot);
-    let titles = [(SETTINGS, words.windows.settings), (WELCOME, words.windows.welcome)];
+    let titles = [(SETTINGS, words.windows.settings), (TESTING, words.windows.testing), (WELCOME, words.windows.welcome)];
     let titled = titles.iter().filter_map(|(label, title)| window(app, label).map(|open| open.set_title(title)));
     for failed in std::iter::once(renamed).chain(titled).filter_map(Result::err) {
         eprintln!("openSkydive: could not change a menu or title to the new language: {failed}");
@@ -2500,6 +2702,7 @@ fn tray_menu(app: &AppHandle, update: Option<&Update>) -> tauri::Result<Menu<tau
     menu.separator()
         .text("open", &words.open)
         .text("history", &words.history)
+        .text("testing", &words.testing)
         .text("settings", &words.settings)
         .text("welcome", words.welcome())
         .separator()
@@ -2534,6 +2737,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     .on_menu_event(|app, event| match event.id.as_ref() {
         "open" | "about" => shortcut_fired(app, "toggle"),
         "history" => show_settings(app, "history"),
+        "testing" => show_testing(app),
         "settings" => show_settings(app, "models"),
         "welcome" => show_welcome(app),
         "update" => {
@@ -3011,6 +3215,8 @@ pub fn run() {
                     .map(PathBuf::from)
                     .unwrap_or(data.join("mcp.json")),
                 marks: Mutex::new(Marks::default()),
+                testing_queue: data.join("testing").join("queue"),
+                testing_process: Mutex::new(None),
             });
             build_desktop(&handle, timers)?;
             let settings = handle.state::<Core>().store.load();
@@ -3095,6 +3301,10 @@ pub fn run() {
             download_voice_models,
             open_welcome,
             open_settings,
+            open_testing,
+            start_testing_session,
+            stop_testing_session,
+            upload_testing_reports,
             update_status,
             check_for_update,
             install_update,

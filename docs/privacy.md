@@ -623,3 +623,27 @@ openSkydive's own files are in its application data, a folder named `dev.thinkfl
     differed and how (a sign, a digit), never the numbers. When a request is not run because the words the voice
     model quotes are not in the transcript, they record the quote's length, how many characters differ and what
     kind of difference it is (nothing quoted, a number, words, a sign, a negation).
+
+## AI Web testing backend (this fork)
+
+The AI Web testing workspace can upload test runs to a backend server that you configure (see
+[AI Web testing](testing.md)). Nothing is uploaded unless the session has **Upload results to backend** enabled
+and a backend address and project token are set; otherwise reports and evidence stay in the local queue on your
+computer.
+
+When enabled, the desktop sends to your backend:
+
+- run metadata: mode, name, charter, target URL, browser/profile, status, timestamps, model id, token/cost usage,
+  visited URLs and step titles;
+- configured-case results, assertions, step locators/results and failure messages (typed text is recorded only as
+  a length, never the text itself);
+- exploratory findings, their expected/actual descriptions, reproduction step titles and confidence/severity;
+- evidence artifacts the run recorded, such as screenshots, when artifact upload is enabled.
+
+The project token is sent only to the configured backend as `Authorization: Bearer` and is never written to
+reports or logs; reports and artifacts are redacted by `redact.py` before upload. Screenshots and page text can
+still contain sensitive test data, so use test/staging accounts and data, keep the origin allowlist tight, and
+review what the backend stores and how long it keeps it. The backend stores metadata in PostgreSQL and evidence
+artifacts in an S3-compatible object store (MinIO in the bundled Docker Compose setup), and it enforces per-project
+token isolation and per-artifact size limits.
+
