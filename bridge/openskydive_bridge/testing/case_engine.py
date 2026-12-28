@@ -101,6 +101,36 @@ def _wait_until(browser: BrowserApp, until: Mapping[str, Any], timeout: float, c
         browser.wait(WAIT_POLL_SECONDS)
 
 
+def _start_recording(browser: BrowserApp) -> None:
+    """Ask an adapter that can record what the page received to start, before an ai step."""
+    start = getattr(browser, "start_recording", None)
+    if callable(start):
+        start()
+
+
+def _take_recorded_actions(browser: BrowserApp) -> list[dict[str, Any]]:
+    take = getattr(browser, "take_recorded_actions", None)
+    if not callable(take):
+        return []
+    try:
+        return [dict(item) for item in (take() or []) if isinstance(item, Mapping)]
+    except Exception:
+        return []
+
+
+def _learned_from_actions(actions: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The first click the page received, as a locator chain a person can keep in the case."""
+    click = next((item for item in actions if item.get("kind") == "click" and item.get("selector")), None)
+    if click is None:
+        return None
+    fallback: list[dict[str, Any]] = []
+    if click.get("role") and click.get("name"):
+        fallback.append({"role": click["role"], "name": click["name"]})
+    if click.get("name"):
+        fallback.append({"text": click["name"]})
+    return {"target": {"selector": click["selector"], "fallback": fallback}}
+
+
 class CaseRunner:
     """Executes one configured test case, emitting step/assertion evidence and report fragments."""
 
@@ -327,10 +357,19 @@ class CaseRunner:
                     if refusal is not None:
                         raise StepFailed(f"Not run: {refusal}")
                 observation = browser.observe()
+                _start_recording(browser)
                 acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
+                actions = _take_recorded_actions(browser)
                 calls += acted.model_calls
                 cost += acted.cost_usd
-                result["ai"] = {"ok": acted.ok, "note": acted.note, **acted.data}
+                # What the page received during the step is evidence; a passed step also teaches a target to keep.
+                result["ai"] = {
+                    "ok": acted.ok,
+                    "note": acted.note,
+                    **acted.data,
+                    "actions": actions,
+                    "learned": _learned_from_actions(actions) if acted.ok else None,
+                }
                 if not acted.ok:
                     raise StepFailed(acted.note or "AI step failed")
             elif step.action == "assert":

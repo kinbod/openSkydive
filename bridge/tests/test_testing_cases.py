@@ -148,6 +148,14 @@ class FakeBrowser:
     def fixture(self, name):
         self.calls.append(("fixture", name))
 
+    # Page-action recorder used by ai steps; the real adapter installs a listener through CDP.
+    def start_recording(self):
+        self.calls.append(("start_recording",))
+
+    def take_recorded_actions(self):
+        actions, self.page_actions = getattr(self, "page_actions", []), []
+        return actions
+
 
 class FakeActor:
     def __init__(self, *, act_ok=True, judge_passed=True, calls=1, cost=0.01):
@@ -726,3 +734,50 @@ def test_ai_visual_check_uses_a_vision_judge_when_one_is_configured():
 
     outcome = CaseRunner(browser, actor=FakeActor()).run(case)
     assert outcome.steps[0]["assertions"][0]["message"] == "aiVisual (text only): looks right"
+
+
+def test_ai_step_records_the_actions_the_page_received_and_learns_a_target():
+    browser = FakeBrowser()
+    browser.page_actions = [
+        {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
+        {"kind": "type", "selector": "#user", "tag": "input", "role": "textbox", "name": "User", "valueLength": 6},
+    ]
+    runner = CaseRunner(browser, actor=FakeActor())
+    case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
+    expected = list(browser.page_actions)
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    ai = outcome.steps[0]["result"]["ai"]
+    assert ai["actions"] == expected
+    assert ai["learned"] == {"target": {"selector": "#login", "fallback": [{"role": "link", "name": "Login"}, {"text": "Login"}]}}
+    assert ("start_recording",) in browser.calls
+    assert browser.take_recorded_actions() == []  # the engine took them
+
+
+def test_ai_step_without_a_recorder_or_without_a_click_learns_nothing():
+    plain = FakeBrowser()
+    plain.page_actions = [{"kind": "type", "selector": "#user", "tag": "input", "role": "textbox", "name": "User", "valueLength": 6}]
+    expected = list(plain.page_actions)
+    case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Type the user name\n")
+    outcome = CaseRunner(plain, actor=FakeActor()).run(case)
+    assert outcome.steps[0]["result"]["ai"]["actions"] == expected
+    assert outcome.steps[0]["result"]["ai"]["learned"] is None
+
+    class NoRecorder(FakeBrowser):
+        start_recording = None
+        take_recorded_actions = None
+
+    outcome = CaseRunner(NoRecorder(), actor=FakeActor()).run(case)
+    assert outcome.steps[0]["result"]["ai"]["actions"] == []
+    assert outcome.steps[0]["result"]["ai"]["learned"] is None
+
+
+def test_ai_step_keeps_the_recorded_actions_but_learns_nothing_when_it_fails():
+    browser = FakeBrowser()
+    browser.page_actions = [{"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"}]
+    expected = list(browser.page_actions)
+    case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
+    outcome = CaseRunner(browser, actor=FakeActor(act_ok=False)).run(case)
+    assert outcome.report["status"] == "failed"
+    assert outcome.steps[0]["result"]["ai"]["actions"] == expected
+    assert outcome.steps[0]["result"]["ai"]["learned"] is None

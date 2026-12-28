@@ -571,3 +571,45 @@ def test_runner_sends_screenshots_to_the_brain_and_judges_visually_when_enabled(
     assert result["ok"] is True
     assert seen == {"screenshot": b""}
     assert result["report"]["steps"][0]["assertions"][0]["message"] == "aiVisual (text only): ok"
+
+
+def test_real_browser_adapter_records_page_actions_through_cdp():
+    class RecordingCdp(FakeCdp):
+        def __init__(self, port, computer=None):
+            super().__init__(port, computer)
+            self.expressions: list[str] = []
+            self.page_records = [
+                {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
+                {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": "3"},
+                {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": "7"},
+                {"kind": "press", "key": "Enter"},
+            ]
+
+        def evaluate(self, expression):
+            self.expressions.append(expression)
+            if "slice()" in expression:
+                records, self.page_records = self.page_records, []
+                return json.dumps(records)
+            return "installed"
+
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome",
+        profile="fresh",
+        computer_factory=lambda: computer,
+        launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: RecordingCdp(port, computer),
+    )
+    adapter.start()
+    try:
+        adapter.start_recording()
+        # Typing into one field is one action, and only the length of what was typed is kept, never the text.
+        assert adapter.take_recorded_actions() == [
+            {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
+            {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": 7},
+            {"kind": "press", "key": "Enter"},
+        ]
+        assert adapter.take_recorded_actions() == []
+        assert any("__openskydiveRecorder" in expression for expression in adapter._cdp.expressions)
+    finally:
+        adapter.close()

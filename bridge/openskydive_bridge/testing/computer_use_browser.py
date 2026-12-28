@@ -26,6 +26,7 @@ from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from .browser import ElementMatch, Observation, PageState
+from . import page_recorder
 
 # --- accessibility tree parsing -------------------------------------------------------------------------
 
@@ -710,6 +711,22 @@ class ComputerUseBrowser:
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
+
+    # page-action recorder for ai steps (see page_recorder.py)
+    def start_recording(self) -> None:
+        """Install the passive page listener; a later take_recorded_actions() returns what the page received."""
+        if self._cdp is None:
+            return
+        with contextlib.suppress(Exception):
+            self._cdp.evaluate(page_recorder.INSTALL)
+
+    def take_recorded_actions(self) -> list[dict[str, Any]]:
+        if self._cdp is None:
+            return []
+        try:
+            return page_recorder.parse(self._cdp.evaluate(page_recorder.TAKE))
+        except Exception:
+            return []
 
     # tree and state
     def _refresh(self, *, include_screenshot: bool = False) -> Observation:
