@@ -638,6 +638,8 @@ When enabled, the desktop sends to your backend:
 - configured-case results, assertions, step locators/results and failure messages (typed text is recorded only as
   a length, never the text itself);
 - exploratory findings, their expected/actual descriptions, reproduction step titles and confidence/severity;
+- per-page element coverage: how many interactive controls each page showed, how many the run operated, and up to 50
+  it never touched, each as a selector, role and accessible name; typed values are not part of it;
 - evidence artifacts the run recorded, such as screenshots, when artifact upload is enabled.
 
 The project token is sent only to the configured backend as `Authorization: Bearer` and is never written to
