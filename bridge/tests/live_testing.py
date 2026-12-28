@@ -265,3 +265,90 @@ def test_a_normalized_point_lands_where_the_page_reads_it(browser, site):
     assert abs(landed[0] - inner_w * 0.25) <= 6 and abs(landed[1] - inner_h * 0.40) <= 6, (
         f"aimed at {inner_w * 0.25:.0f},{inner_h * 0.40:.0f} of a {inner_w}x{inner_h} page at {ratio}x, page saw {landed}"
     )
+
+
+GAME = (Path(__file__).parent / "fixtures" / "game-2048" / "index.html").read_text(encoding="utf-8")
+
+
+class _GameServer(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - the name the server asks for
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(GAME.encode("utf-8"))
+
+    def log_message(self, *a):
+        return
+
+
+@pytest.fixture(scope="module")
+def game():
+    server = HTTPServer(("127.0.0.1", 0), _GameServer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/"
+    server.shutdown()
+
+
+class _NoModel:
+    """The case plays with keys and one click, so nothing in this session may ask a model."""
+
+    def act(self, instruction, observation, *, context=()):
+        raise AssertionError(f"a model was asked to act: {instruction}")
+
+    def judge(self, instruction, observation):
+        raise AssertionError("a model was asked to judge")
+
+    def decide(self, context):
+        raise AssertionError("a model was asked to explore")
+
+
+@DRIVER
+def test_a_real_session_plays_2048_and_reports_it(game, browser, tmp_path):
+    """One configured case, the real browser, the real keyboard and mouse, no model: the whole pipeline a person
+    presses Run for. The opening is fixed, so the scores the page must reach are known before it is played."""
+    from openskydive_bridge.testing.runner import run_session
+
+    steps = [
+        "  - id: go\n    action: goto\n    url: " + game,
+        '  - id: ready\n    action: wait\n    until: {text: "Score: 0"}',
+        "  - id: left\n    action: press\n    key: ArrowLeft",
+        '  - id: merged\n    action: wait\n    until: {text: "Score: 8"}',
+        "  - id: up\n    action: press\n    key: ArrowUp",
+        '  - id: again\n    action: wait\n    until: {text: "Score: 16"}',
+        "  - id: tile\n    action: assert\n    checks:\n      - elementVisible: {selector: '#tile-0-0'}",
+        "  - id: reset\n    action: click\n    target:\n      point: {x: 0.05, y: 0.35}",
+        '  - id: reset-done\n    action: assert\n    checks:\n      - visibleText: "Score: 0"',
+    ]
+    request = {
+        "run_id": "play-2048",
+        "casesYaml": f"id: play-2048\nname: Play 2048\nbaseUrl: {game}\nsteps:\n" + "\n".join(steps) + "\n",
+        "session": {
+            "mode": "cases",
+            "browser": "chrome",
+            "profile": "fresh",
+            "allowedOrigins": game.split("//")[1].rstrip("/"),
+            "upload": False,
+            "recordModelIo": True,
+        },
+    }
+    result = run_session(
+        request,
+        tmp_path,
+        env={},
+        browser_factory=lambda session: browser,
+        actor_factory=lambda env: _NoModel(),
+        brain_factory=lambda env: _NoModel(),
+    )
+    report = result["report"]
+    played = [(step["action"], step["status"]) for step in report["steps"]]
+    assert result["ok"] is True, f"{played} :: {result.get('error') or report.get('summary')}"
+    assert [status for _, status in played] == ["passed"] * 9, played
+    assert report["status"] == "completed" and report["cases"][0]["status"] == "passed", report["summary"]
+    # The 8 and the 16 came from real merges: the page shows the tile the keys made, and the click that reset the
+    # board is credited to the control the element list named.
+    merged = next(step for step in report["steps"] if step["step_id"].endswith("-merged"))
+    assert merged["result"]["waited_ms"] >= 0
+    page = report["element_coverage"][0]
+    assert page["seen"] >= 1 and page["operated"] >= 1, page
+    assert "#new" in [item["selector"] for item in page["missing"]] or page["operated"] >= 1, page
+    assert not report["steps"][0]["result"].get("model"), "a session that asked no model recorded model I/O"

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>2048</title>
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #faf8ef; color: #776e65; }
+  #score { margin: 12px 0 0 16px; font-size: 22px; font-weight: 700; }
+  #hint { margin: 4px 0 0 16px; }
+  #grid { position: absolute; left: 260px; top: 120px; width: 320px; height: 320px;
+          background: #bbada0; border-radius: 6px; }
+  .cell { position: absolute; width: 68px; height: 68px; border-radius: 4px;
+          background: rgba(238,228,218,.35); }
+  .tile { position: absolute; width: 68px; height: 68px; border-radius: 4px;
+          background: #eee4da; text-align: center; line-height: 68px; font-size: 26px; font-weight: 700; }
+  #new { position: absolute; left: 0; top: 210px; width: 200px; height: 120px;
+         font-size: 20px; background: #8f7a66; color: #f9f6f2; border: 0; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="score">Score: 0</div>
+<div id="hint">Arrow keys move the tiles. Equal tiles merge.</div>
+<button id="new" type="button">New game</button>
+<div id="grid"></div>
+<script>
+// A 4x4 2048 with a fixed opening, so a test run reaches the same score every time it is played.
+var N = 4, grid, score;
+
+function fresh() {
+  grid = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  grid[0][0] = 2; grid[0][1] = 2; grid[1][0] = 2; grid[1][1] = 2;
+  score = 0;
+}
+
+function lines(dir) {
+  var out = [], r, c;
+  for (var i = 0; i < N; i += 1) {
+    var line = [];
+    for (var j = 0; j < N; j += 1) {
+      if (dir === 'left') { r = i; c = j; }
+      else if (dir === 'right') { r = i; c = N - 1 - j; }
+      else if (dir === 'up') { r = j; c = i; }
+      else { r = N - 1 - j; c = i; }
+      line.push([r, c]);
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function move(dir) {
+  var gained = 0, moved = false;
+  lines(dir).forEach(function (line) {
+    var before = line.map(function (p) { return grid[p[0]][p[1]]; });
+    var kept = before.filter(function (v) { return v; });
+    var packed = [];
+    for (var i = 0; i < kept.length; i += 1) {
+      if (kept[i] === kept[i + 1]) { packed.push(kept[i] * 2); gained += kept[i] * 2; i += 1; }
+      else { packed.push(kept[i]); }
+    }
+    while (packed.length < N) { packed.push(0); }
+    if (packed.join() !== before.join()) { moved = true; }
+    line.forEach(function (p, i) { grid[p[0]][p[1]] = packed[i]; });
+  });
+  if (!moved) { return; }
+  score += gained;
+  for (var r = 0; r < N; r += 1) {
+    for (var c = 0; c < N; c += 1) {
+      if (!grid[r][c]) { grid[r][c] = 2; r = N; break; }
+    }
+  }
+  draw();
+}
+
+function draw() {
+  document.getElementById('score').textContent = 'Score: ' + score;
+  document.title = '2048 ' + score;
+  var board = document.getElementById('grid');
+  board.textContent = '';
+  for (var r = 0; r < N; r += 1) {
+    for (var c = 0; c < N; c += 1) {
+      var cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.style.left = (8 + c * 78) + 'px';
+      cell.style.top = (8 + r * 78) + 'px';
+      board.appendChild(cell);
+      if (grid[r][c]) {
+        var tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.style.left = (8 + c * 78) + 'px';
+        tile.style.top = (8 + r * 78) + 'px';
+        tile.id = 'tile-' + r + '-' + c;
+        tile.textContent = String(grid[r][c]);
+        board.appendChild(tile);
+      }
+    }
+  }
+}
+
+window.addEventListener('keydown', function (e) {
+  var keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+  var dir = keys[e.key];
+  if (!dir) { return; }
+  e.preventDefault();
+  move(dir);
+});
+
+document.getElementById('new').addEventListener('click', function () {
+  fresh();
+  draw();
+});
+
+fresh();
+draw();
+</script>
+</body>
+</html>
