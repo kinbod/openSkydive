@@ -362,6 +362,8 @@ function stepFromRaw(raw: unknown, index: number, path: string): Step {
   }
   if (raw["value"] !== undefined && step.value === undefined && typeof raw["value"] === "number") step.value = String(raw["value"]);
   if (raw["checks"] !== undefined) {
+    // A check on a step that acts would run after the action was sent, and a retry would send it again.
+    need(step.action === "assert", "checks are only allowed on assert steps", `${path}.checks`);
     need(Array.isArray(raw["checks"]) && raw["checks"].length > 0, "checks must be a non-empty list", `${path}.checks`);
     step.checks = raw["checks"].map((item, at) => checkFromRaw(item, `${path}.checks[${at}]`));
   }

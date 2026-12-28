@@ -417,6 +417,15 @@ describe("testing desktop view", () => {
     ).toThrow(CaseFormatError);
   });
 
+  it("rejects checks on a step that acts, since they would run after the action was sent", () => {
+    expect(() =>
+      parseCaseYaml("id: x\nname: X\nsteps:\n  - id: c\n    action: click\n    target: { text: Login }\n    checks:\n      - visibleText: Welcome\n"),
+    ).toThrow(/checks are only allowed on assert steps/);
+    expect(() =>
+      parseCaseYaml("id: x\nname: X\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: Welcome\n"),
+    ).not.toThrow();
+  });
+
   it("offers a learned target from the report and writes it into the case", async () => {
     saveProject([parseCaseYaml("id: ai-keep\nname: AI keep\nsteps:\n  - id: go\n    action: ai\n    instruction: Sign in\n")], storage);
     createTestingView(root, {

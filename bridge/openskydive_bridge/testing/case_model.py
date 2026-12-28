@@ -307,6 +307,8 @@ class Step:
         raw_checks = data.get("checks")
         if raw_checks is not None:
             _require(isinstance(raw_checks, list), "checks must be a list", f"{path}.checks")
+            # A check on a step that acts would run after the action was sent, and a retry would send it again.
+            _require(action == "assert", "checks are only allowed on assert steps", f"{path}.checks")
             _require(bool(raw_checks), "checks must not be empty", f"{path}.checks")
             checks = [check_from_dict(item, f"{path}.checks[{at}]") for at, item in enumerate(raw_checks)]
         base_keys = {"id", "action", "title", "url", "target", "text", "key", "instruction", "checks", "timeout", "optional", "retries", "learned"}

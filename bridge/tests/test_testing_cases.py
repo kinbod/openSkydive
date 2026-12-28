@@ -303,6 +303,8 @@ def test_point_locator_normalized_and_serialized():
         ("id: x\nname: X\nsteps:\n  - action: click\n    target:\n      text: a\n      role: button\n", "exactly one locator"),
         ("id: x\nname: X\nsteps:\n  - action: assert\n    checks:\n      - mystery: yep\n", "unknown check"),
         ("id: x\nname: X\nsteps:\n  - action: click\n    target:\n      text: a\n    extra: 1\n", "unknown field"),
+        # Checks on a step that acts would fail the step after the click was sent, and a retry would click again.
+        ("id: x\nname: X\nsteps:\n  - action: click\n    target:\n      text: a\n    checks:\n      - visibleText: b\n", "checks are only allowed on assert steps"),
         ("id: x\nname: X\nsteps:\n  - action: goto\n    url: /\n", None),  # valid control
     ],
 )
