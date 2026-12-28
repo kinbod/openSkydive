@@ -108,7 +108,10 @@ Actions: `goto`, `wait`, `refresh`, `click`, `type`, `press`, `scroll`, `select`
 `assert`, `fixture`. Locator types: `text` (optional `exact`, `nth`), `role` (+ optional `name`), `selector`,
 `visual`, `point` (`{x, y}` normalized 0..1). Each locator may have a `fallback` list. Checks: `url`, `title`
 (string or `{equals|contains|regex}`), `visibleText`/`textVisible`, `elementVisible`, `elementValue`,
-`aiVisual`. Checks belong on `assert` steps only: a case with `checks` on any other step is rejected when it is
+`aiVisual`. A `visibleText` check looks for the words a person can see: it reads the accessibility tree first and,
+when the tree leaves a word out (Chrome does not carry a bare `<label>`), the rendered page after, and the report
+says which of the two found it. Without `exact: true` the match ignores case, because CSS can show "Score" as
+"SCORE"; the text locator has always worked that way. Checks belong on `assert` steps only: a case with `checks` on any other step is rejected when it is
 loaded, because such a check would run after the step's action had already been sent, and a retry would send it
 again. Put the check on an `assert` step after the action instead.
 

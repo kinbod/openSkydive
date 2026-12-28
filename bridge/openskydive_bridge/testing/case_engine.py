@@ -71,7 +71,10 @@ def _page_text(browser: BrowserApp) -> str:
 
 
 def _match_text(actual: str, expected: str, *, exact: bool) -> bool:
-    return actual.strip() == expected.strip() if exact else expected in actual
+    if exact:
+        return actual.strip() == expected.strip()
+    # A page can show the same words in another case, because CSS upper-cases a label: the author means the words.
+    return expected.casefold() in actual.casefold()
 
 
 def _check_url_or_title(kind: str, expected: Any, actual: str) -> tuple[bool, str]:

@@ -339,6 +339,17 @@ def test_visible_text_falls_back_to_the_rendered_page():
     assert "page text" not in outcome.steps[0]["assertions"][0]["message"]
 
 
+def test_visible_text_ignores_case_unless_exact_is_asked():
+    # A site that shows "SCORE" because its CSS upper-cases the label says the same words a person reads, and the
+    # text locator already matches without regard to case. Only an exact check keeps the difference.
+    loose = load_case("id: t\nname: T\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: WELCOME HOME\n")
+    assert CaseRunner(FakeBrowser()).run(loose).steps[0]["status"] == "passed"
+    strict = load_case(
+        "id: t\nname: T\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: {value: welcome home, exact: true}\n"
+    )
+    assert CaseRunner(FakeBrowser()).run(strict).steps[0]["status"] == "failed"
+
+
 def test_substitute_unknown_variable_is_rejected():
     assert substitute("hello {{ name }}", {"name": "Ada"}) == "hello Ada"
     with pytest.raises(CaseValidationError, match="unknown variable 'missing'"):
