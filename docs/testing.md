@@ -153,6 +153,12 @@ failed. The desktop report shows it with a **Use suggested target** button that 
 step. Only a selector from the page's own element list is accepted, so the model cannot invent one. This costs one
 model call per failed step with a missing target.
 
+**Record model I/O in the report** (off by default) keeps, for every step, what each model call was asked and what it
+answered (`result.model`: `purpose` `act`/`judge`/`suggest`/`decide`, the prompt text without images, truncated to
+2000 characters, the response truncated to 500, and the model name). The desktop report lists them under **Model I/O**,
+one collapsible entry per call. Use it to tune prompts and estimate cost; the prompts contain page text, so turn it
+off before uploading reports from pages with sensitive data.
+
 ## Free exploration
 
 `Charter` contains `name`, `goal`, `startUrl`, `allowedOrigins` (defaults to the start URL's origin) and a
@@ -199,6 +205,8 @@ uploaded and lets the desktop retry offline.
 - The model also receives page text for `ai` steps, exploration and `aiVisual` checks, and, when a step's target is
   missing, the page's interactive elements (selector, role and accessible name) to pick a suggested replacement.
   Typed values are never sent or recorded, only their length.
+- With **Record model I/O in the report** on, the prompts sent to the model (which include page text and element
+  names) and the model's answers are written into the local report and are uploaded with it when upload is on.
 - Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
   Windows, process group on Unix).
 - openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)

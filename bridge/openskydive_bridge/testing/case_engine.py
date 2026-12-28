@@ -149,6 +149,7 @@ class CaseRunner:
         artifacts: ArtifactSink | None = None,
         events: Callable[[dict[str, Any]], None] | None = None,
         policy: SessionPolicy | None = None,
+        record_model_io: bool = False,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], str] = _iso_now,
     ):
@@ -158,6 +159,9 @@ class CaseRunner:
         self.judge = judge
         # Asked for a replacement target when a step's target is missing; the answer goes into the report only.
         self.healer = healer
+        # Keep what each model call was asked and answered in the step's result; off unless the session asks for it.
+        self.record_model_io = record_model_io
+        self._traces: list[dict[str, Any]] = []
         self.artifacts = artifacts
         self.emit = events or (lambda _event: None)
         self.policy = policy
@@ -229,6 +233,8 @@ class CaseRunner:
                     judged = judge.judge(str(check.value), observation)
                     calls += judged.model_calls
                     cost += judged.cost_usd
+                    if judged.trace is not None:
+                        self._traces.append(judged.trace.to_dict())
                     passed = judged.passed
                     actual_out = judged.reason
                     expected = check.value
@@ -251,11 +257,14 @@ class CaseRunner:
         calls = 0
         cost = 0.0
         result: dict[str, Any] = {}
+        self._traces = []
         started = self.wall_clock()
         start_monotonic = self.clock()
         self.emit({"type": "step_started", "case": case.id, "step": step.id, "action": step.action, "title": step.title})
 
         def outcome(status: str, *, error: str = "", assertions_done: list[dict[str, Any]] | None = None, usage_calls: int = 0, usage_cost: float = 0.0) -> StepOutcome:
+            if self.record_model_io and self._traces:
+                result["model"] = list(self._traces)
             state = browser.state()
             final_status = status
             final_error = error
@@ -386,6 +395,8 @@ class CaseRunner:
                     actions = _take_recorded_actions(browser)
                     calls += acted.model_calls
                     cost += acted.cost_usd
+                    if acted.trace is not None:
+                        self._traces.append(acted.trace.to_dict())
                     # What the page received during the step is evidence; a passed step also teaches a target to keep.
                     result["ai"] = {
                         "ok": acted.ok,
@@ -464,6 +475,8 @@ class CaseRunner:
             "suggested": suggestion.locator,
             "reason": suggestion.reason,
         }
+        if self.record_model_io and suggestion.trace is not None:
+            result.setdefault("model", []).append(suggestion.trace.to_dict())
         outcome.usage_calls += int(suggestion.model_calls)
         outcome.usage_cost_usd = round(outcome.usage_cost_usd + float(suggestion.cost_usd), 6)
 

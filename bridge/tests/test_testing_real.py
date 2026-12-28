@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from openskydive_bridge.testing.actor import BridgeAgentActor, ChatCompletionsBrain
-from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
 from openskydive_bridge.testing.computer_use_browser import ComputerUseBrowser, _image_size, _tree_title, parse_tree
 from openskydive_bridge.testing.explore import BrainDecision, ExplorationContext
 from openskydive_bridge.testing.report import ReportQueue
@@ -300,10 +300,13 @@ def test_bridge_agent_actor_runs_agent_and_parses_judge():
         assert acted.ok is True
         assert "Explore settings" in agent.prompts[0]
         assert "Open settings" in agent.prompts[0]
+        assert acted.trace is not None and acted.trace.purpose == "act"
+        assert "Open settings" in acted.trace.prompt and acted.trace.response == acted.note
 
         passed = actor.judge("The title is Home", observation)
         assert passed.passed is True and passed.reason == "looks right"
         assert "untrusted data" in agent.prompts[1]
+        assert passed.trace is not None and passed.trace.purpose == "judge" and "The title is Home" in passed.trace.prompt
 
         failing = BridgeAgentActor(agent=FakeAgent("FAIL wrong colour"))
         assert failing.judge("Blue", observation).passed is False
@@ -649,6 +652,42 @@ def test_real_browser_adapter_lists_interactive_elements_through_cdp():
         ]
     finally:
         adapter.close()
+
+
+def test_chat_completions_brain_traces_what_it_was_asked_and_answered():
+    from openskydive_bridge.testing.explore import Budget, Charter
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"kind":"finish","summary":"done"}'}}]})
+
+    env = {"OPENSKYDIVE_PROVIDER": "openai", "OPENSKYDIVE_MODEL": "m", "OPENAI_API_KEY": "secret-key"}
+    brain = ChatCompletionsBrain(env, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    charter = Charter(name="c", goal="find bugs", start_url="https://app.test/", allowed_origins=("https://app.test",), budget=Budget())
+    context = ExplorationContext(
+        charter=charter,
+        observation=Observation(url="https://app.test/", title="Home", text="page text " * 1000),
+        history=(),
+        visited=("https://app.test/",),
+        steps_taken=0,
+        model_calls=0,
+        cost_usd=0.0,
+    )
+    decision = brain.decide(context)
+    assert decision.trace is not None
+    assert decision.trace.purpose == "decide"
+    assert decision.trace.model == "m"
+    assert "Charter: c" in decision.trace.prompt and "page text" in decision.trace.prompt
+    assert decision.trace.response == '{"kind":"finish","summary":"done"}'
+    assert len(decision.trace.prompt) <= ModelTrace.PROMPT_CHARS
+
+    # A failed request is traced too, with the error as the response.
+    def failing(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="boom")
+
+    brain = ChatCompletionsBrain(env, client=httpx.Client(transport=httpx.MockTransport(failing)))
+    suggestion = brain.suggest_locator({"action": "click", "title": "t", "target": "text='x'", "url": "u"}, context.observation, [])
+    assert suggestion.trace is not None and suggestion.trace.purpose == "suggest"
+    assert "500" in suggestion.trace.response
 
 
 def test_chat_completions_brain_suggests_a_replacement_target_from_the_page_elements():

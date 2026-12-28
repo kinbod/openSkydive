@@ -63,6 +63,8 @@ export interface TestingText {
   upload: string;
   allowRisky: string;
   sendScreenshots: string;
+  recordModelIo: string;
+  modelIo: string;
   keepLearned: string;
   forgetLearned: string;
   learnedTitle: string;
@@ -152,6 +154,8 @@ const EN: TestingText = {
   upload: "Upload results to backend",
   allowRisky: "Allow risky actions (send, delete, pay, submit)",
   sendScreenshots: "Send page screenshots to the model (costs more tokens)",
+  recordModelIo: "Record model I/O in the report (prompts contain page text)",
+  modelIo: "Model I/O",
   keepLearned: "Keep as click target",
   forgetLearned: "Forget learned target",
   learnedTitle: "Learned from this run",
@@ -242,6 +246,8 @@ const ZH: TestingText = {
   upload: "上传结果到后端",
   allowRisky: "允许风险操作（发送、删除、支付、提交）",
   sendScreenshots: "把页面截图发给模型（消耗更多 token）",
+  recordModelIo: "把模型 I/O 记进报告（提示词里含页面文本）",
+  modelIo: "模型 I/O",
   keepLearned: "保留为点击目标",
   forgetLearned: "忘记学习到的目标",
   learnedTitle: "本次运行学到的",

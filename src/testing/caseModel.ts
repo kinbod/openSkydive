@@ -89,6 +89,8 @@ export interface SessionConfig {
   allowRisky: boolean;
   /** Send page screenshots to the model for exploration and aiVisual checks; costs tokens and can show test data. */
   sendScreenshots: boolean;
+  /** Keep what each model call was asked and answered in the report; page text ends up in the report. */
+  recordModelIo: boolean;
 }
 
 export const ACTIONS: readonly Action[] = ["goto", "click", "type", "press", "wait", "scroll", "select", "upload", "download", "refresh", "ai", "assert", "fixture"];
@@ -159,6 +161,7 @@ export function defaultSession(): SessionConfig {
     upload: true,
     allowRisky: false,
     sendScreenshots: false,
+    recordModelIo: false,
   };
 }
 

@@ -500,6 +500,39 @@ describe("testing desktop view", () => {
     expect([...root.querySelectorAll("button")].some((button) => button.textContent === "Use suggested target")).toBe(false);
   });
 
+  it("records model I/O in the report only when the switch is on and shows it per step", async () => {
+    saveProject([parseCaseYaml("id: t\nname: T\nsteps:\n  - id: a\n    action: ai\n    instruction: Sign in\n")], storage);
+    const captured: { request?: TestingRunRequest } = {};
+    createTestingView(root, {
+      storage,
+      text: testingText("en"),
+      run: async (request) => {
+        captured.request = request;
+        return {
+          ok: true,
+          report: {
+            status: "passed",
+            steps: [{ case_key: "t", step_id: "t-a", action: "ai", title: "ai", status: "passed", result: { model: [{ purpose: "act", prompt: "page: x\nSign in", response: "done", model: "m" }] } }],
+          },
+        };
+      },
+    });
+    const label = [...root.querySelectorAll("label.testing-inline")].find((item) => item.textContent?.includes("Record model I/O"))!;
+    const toggle = label.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change"));
+    expect(loadSession(storage).recordModelIo).toBe(true);
+    const start = [...root.querySelectorAll("button")].find((button) => button.textContent === "Start test session")!;
+    start.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(captured.request?.session.recordModelIo).toBe(true);
+    const details = root.querySelector("details.testing-model-io")!;
+    expect(details.textContent).toContain("T › ai · act · m");
+    expect(details.querySelector("pre")?.textContent).toContain("page: x\nSign in");
+  });
+
   it("can be previewed in Chinese", () => {
     saveProject([newTestCase("zh")], storage);
     createTestingView(root, { storage, text: testingText("zh-CN") });

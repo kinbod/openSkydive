@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from openskydive_bridge.testing.browser import ActorResult, ElementMatch, HealSuggestion, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, HealSuggestion, JudgeResult, ModelTrace, Observation, PageState
 from openskydive_bridge.testing.case_engine import CaseRunner
 from openskydive_bridge.testing.case_model import (
     CaseValidationError,
@@ -894,6 +894,43 @@ def test_heal_suggestion_is_asked_once_after_the_last_retry():
     assert outcome.steps[0]["attempts"] == 3
     assert len(healer.suggestions) == 1
     assert outcome.usage_calls == 1
+
+
+class TracingActor(FakeActor):
+    """Every model call carries what it was asked and what it answered."""
+
+    def act(self, instruction, observation, *, context=()):
+        self.acted.append(instruction)
+        return ActorResult(ok=True, note="done", model_calls=1, trace=ModelTrace(purpose="act", prompt=f"page: {observation.url}\n{instruction}", response="done", model="test-model"))
+
+    def judge(self, instruction, observation):
+        self.judged.append(instruction)
+        return JudgeResult(passed=True, reason="ok", trace=ModelTrace(purpose="judge", prompt=instruction, response="PASS ok", model="test-model"))
+
+    def suggest_locator(self, request, observation, candidates):
+        self.suggestions.append(request)
+        return HealSuggestion(found=True, locator={"selector": "#login"}, reason="r", trace=ModelTrace(purpose="suggest", prompt="p", response="s", model="test-model"))
+
+
+def test_model_io_is_recorded_per_step_only_when_the_session_asks_for_it():
+    case = load_case(
+        "id: t\nname: T\nsteps:\n  - id: a\n    action: ai\n    instruction: Sign in\n"
+        "  - id: v\n    action: assert\n    checks:\n      - aiVisual: looks right\n"
+    )
+    outcome = CaseRunner(FakeBrowser(), actor=TracingActor(), judge=TracingActor(), record_model_io=True).run(case)
+    assert [item["purpose"] for item in outcome.steps[0]["result"]["model"]] == ["act"]
+    assert outcome.steps[0]["result"]["model"][0] == {"purpose": "act", "prompt": "page: https://app.test/\nSign in", "response": "done", "model": "test-model"}
+    assert [item["purpose"] for item in outcome.steps[1]["result"]["model"]] == ["judge"]
+    assert outcome.steps[1]["result"]["model"][0]["response"] == "PASS ok"
+
+    # Off by default: nothing of the sort is kept.
+    outcome = CaseRunner(FakeBrowser(), actor=TracingActor(), judge=TracingActor()).run(case)
+    assert "model" not in outcome.steps[0]["result"]
+    assert "model" not in outcome.steps[1]["result"]
+
+    # A heal suggestion's call is traced the same way.
+    outcome = CaseRunner(FakeBrowser(), actor=TracingActor(), healer=TracingActor(), record_model_io=True).run(load_case(HEAL_CASE))
+    assert [item["purpose"] for item in outcome.steps[0]["result"]["model"]] == ["suggest"]
 
 
 def test_learned_is_only_allowed_on_ai_steps_and_round_trips():

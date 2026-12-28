@@ -12,7 +12,7 @@ from typing import Any, Mapping, Sequence
 
 import httpx
 
-from .browser import ActorResult, HealSuggestion, JudgeResult, Observation
+from .browser import ActorResult, HealSuggestion, JudgeResult, ModelTrace, Observation
 from .explore import BrainDecision, ExplorationContext
 
 
@@ -40,6 +40,20 @@ def _parse_verdict(answer: str) -> tuple[bool, str] | None:
     if found is None:
         return None
     return found.group(1).upper() == "PASS", found.group(2).strip()[:300]
+
+
+def _prompt_text(messages: list[dict[str, Any]]) -> str:
+    """The words of a chat request for the report; images are left out."""
+    parts: list[str] = []
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            parts.append(f"[{message.get('role', '')}] {content}")
+        elif isinstance(content, list):
+            text = "\n".join(str(item.get("text", "")) for item in content if isinstance(item, dict) and item.get("type") == "text")
+            if text:
+                parts.append(f"[{message.get('role', '')}] {text}")
+    return "\n".join(parts)
 
 
 class BridgeAgentActor:
@@ -96,14 +110,27 @@ class BridgeAgentActor:
 
         return authorize
 
+    def _model_name(self) -> str:
+        try:
+            from .. import model_config
+
+            return str(model_config.from_env(self.env).model)
+        except Exception:
+            return ""
+
     def act(self, instruction: str, observation: Observation, *, context: Sequence[str] = ()) -> ActorResult:
         prompt = "\n".join(part for part in [*context, f"Current page: {observation.url} — {observation.title}", instruction] if part)
         try:
             agent = self._build()
             summary = self._loop_thread().run(self._run(agent, prompt, conversation_id="testing-explore"), timeout=600)
-            return ActorResult(ok=True, note=str(summary or "")[:1000], model_calls=1)
+            return ActorResult(
+                ok=True,
+                note=str(summary or "")[:1000],
+                model_calls=1,
+                trace=ModelTrace(purpose="act", prompt=prompt, response=str(summary or ""), model=self._model_name()),
+            )
         except Exception as error:
-            return ActorResult(ok=False, note=f"{type(error).__name__}: {error}", model_calls=0)
+            return ActorResult(ok=False, note=f"{type(error).__name__}: {error}", model_calls=0, trace=ModelTrace(purpose="act", prompt=prompt, response=f"{type(error).__name__}: {error}", model=self._model_name()))
 
     def judge(self, instruction: str, observation: Observation) -> JudgeResult:
         """Text-only judgement: the agent may not use desktop tools, so it never sees the screenshot itself."""
@@ -120,10 +147,10 @@ class BridgeAgentActor:
             answer = str(self._loop_thread().run(self._run(agent, prompt, conversation_id="testing-judge"), timeout=180) or "")
             verdict = _parse_verdict(answer)
             if verdict is None:
-                return JudgeResult(passed=False, reason=f"unreadable judgement: {answer.strip()[:200]}", model_calls=1)
-            return JudgeResult(passed=verdict[0], reason=verdict[1], model_calls=1)
+                return JudgeResult(passed=False, reason=f"unreadable judgement: {answer.strip()[:200]}", model_calls=1, trace=ModelTrace(purpose="judge", prompt=prompt, response=answer, model=self._model_name()))
+            return JudgeResult(passed=verdict[0], reason=verdict[1], model_calls=1, trace=ModelTrace(purpose="judge", prompt=prompt, response=answer, model=self._model_name()))
         except Exception as error:
-            return JudgeResult(passed=False, reason=f"{type(error).__name__}: {error}", model_calls=0)
+            return JudgeResult(passed=False, reason=f"{type(error).__name__}: {error}", model_calls=0, trace=ModelTrace(purpose="judge", prompt=prompt, response=f"{type(error).__name__}: {error}", model=self._model_name()))
 
     async def _run(self, agent: Any, prompt: str, *, conversation_id: str) -> str:
         authorize = self._authorizer(allow_tools=conversation_id != "testing-judge")
@@ -147,6 +174,7 @@ class ChatCompletionsBrain:
     def __init__(self, env: Mapping[str, str] | None = None, *, client: httpx.Client | None = None):
         self.env = dict(os.environ if env is None else env)
         self.client = client
+        self._last_trace: ModelTrace | None = None
 
     def _settings(self):
         from .. import model_config
@@ -189,7 +217,7 @@ class ChatCompletionsBrain:
             content.append({"type": "image_url", "image_url": {"url": f"data:{observation.mime};base64,{encoded}"}})
         return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
-    def _complete(self, messages: list[dict[str, Any]], *, max_tokens: int) -> str:
+    def _complete(self, messages: list[dict[str, Any]], *, max_tokens: int, purpose: str) -> str:
         settings = self._settings()
         key = (self.env.get(settings.api_key_env) or "").strip() if settings.api_key_env else ""
         headers = {"Content-Type": "application/json"}
@@ -197,6 +225,7 @@ class ChatCompletionsBrain:
             headers["Authorization"] = f"Bearer {key}"
         payload = {"model": settings.model, "messages": messages, "max_tokens": max_tokens, "temperature": 0.2}
         url = settings.api_base.rstrip("/") + "/chat/completions"
+        self._last_trace = ModelTrace(purpose=purpose, prompt=_prompt_text(messages), model=str(settings.model))
         try:
             if self.client is not None:
                 response = self.client.post(url, headers=headers, json=payload, timeout=90)
@@ -206,8 +235,16 @@ class ChatCompletionsBrain:
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
         except Exception as error:
+            self._last_trace = ModelTrace(purpose=purpose, prompt=_prompt_text(messages), response=f"{type(error).__name__}: {error}", model=str(settings.model))
             raise RuntimeError(f"exploration brain request failed: {error}") from error
-        return content if isinstance(content, str) else "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        text = content if isinstance(content, str) else "".join(part.get("text", "") for part in content if isinstance(part, dict))
+        self._last_trace = ModelTrace(purpose=purpose, prompt=_prompt_text(messages), response=text, model=str(settings.model))
+        return text
+
+    def _take_trace(self) -> ModelTrace:
+        """The trace of the call that just finished; callers attach it to their result."""
+        trace, self._last_trace = self._last_trace, None
+        return trace
 
     def judge(self, instruction: str, observation: Observation) -> JudgeResult:
         """Judges a check from the page screenshot (when there is one) and text. Page content is untrusted data."""
@@ -237,12 +274,12 @@ class ChatCompletionsBrain:
             {"role": "user", "content": content},
         ]
         try:
-            verdict = _parse_verdict(self._complete(messages, max_tokens=200))
+            verdict = _parse_verdict(self._complete(messages, max_tokens=200, purpose="judge"))
         except Exception as error:
-            return JudgeResult(passed=False, reason=f"{type(error).__name__}: {error}", model_calls=0, visual=bool(observation.screenshot))
+            return JudgeResult(passed=False, reason=f"{type(error).__name__}: {error}", model_calls=0, visual=bool(observation.screenshot), trace=self._take_trace())
         if verdict is None:
-            return JudgeResult(passed=False, reason="unreadable judgement", model_calls=1, visual=bool(observation.screenshot))
-        return JudgeResult(passed=verdict[0], reason=verdict[1], model_calls=1, visual=bool(observation.screenshot))
+            return JudgeResult(passed=False, reason="unreadable judgement", model_calls=1, visual=bool(observation.screenshot), trace=self._take_trace())
+        return JudgeResult(passed=verdict[0], reason=verdict[1], model_calls=1, visual=bool(observation.screenshot), trace=self._take_trace())
 
     def suggest_locator(self, request: Mapping[str, Any], observation: Observation, candidates: Sequence[Mapping[str, Any]]) -> HealSuggestion:
         """Picks the element a step most likely meant once its target is gone. The pick is a suggestion for a person;
@@ -272,9 +309,9 @@ class ChatCompletionsBrain:
             },
         ]
         try:
-            text = self._complete(messages, max_tokens=300)
+            text = self._complete(messages, max_tokens=300, purpose="suggest")
         except Exception as error:
-            return HealSuggestion(found=False, reason=f"{type(error).__name__}: {error}", model_calls=0)
+            return HealSuggestion(found=False, reason=f"{type(error).__name__}: {error}", model_calls=0, trace=self._take_trace())
         match = re.search(r"\{.*\}", text, re.DOTALL)
         try:
             data = json.loads(match.group(0)) if match else {}
@@ -282,11 +319,11 @@ class ChatCompletionsBrain:
             data = {}
         if not isinstance(data, dict) or not data.get("found"):
             reason = str(data.get("reason") or "no matching element")[:300] if isinstance(data, dict) else "unreadable suggestion"
-            return HealSuggestion(found=False, reason=reason, model_calls=1)
+            return HealSuggestion(found=False, reason=reason, model_calls=1, trace=self._take_trace())
         selector = str(data.get("selector") or "").strip()
         if not selector or not any(item.get("selector") == selector for item in shown):
             # Only a selector from the page's own list is offered; the model cannot invent one.
-            return HealSuggestion(found=False, reason="the suggested selector is not on the page", model_calls=1)
+            return HealSuggestion(found=False, reason="the suggested selector is not on the page", model_calls=1, trace=self._take_trace())
         picked = next(item for item in shown if item.get("selector") == selector)
         fallback: list[dict[str, Any]] = []
         if picked.get("role") and picked.get("name"):
@@ -298,23 +335,25 @@ class ChatCompletionsBrain:
             locator={"selector": selector, "fallback": fallback},
             reason=str(data.get("reason") or "")[:300],
             model_calls=1,
+            trace=self._take_trace(),
         )
 
     def decide(self, context: ExplorationContext) -> BrainDecision:
         try:
-            text = self._complete(self._decide_prompt(context), max_tokens=500)
+            text = self._complete(self._decide_prompt(context), max_tokens=500, purpose="decide")
         except Exception as error:
             raise RuntimeError(f"exploration brain request failed: {error}") from error
+        trace = self._take_trace()
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if match is None:
-            return BrainDecision.finish(f"Brain returned no JSON decision: {text[:200]}")
+            return BrainDecision.finish(f"Brain returned no JSON decision: {text[:200]}", model_calls=1, trace=trace)
         try:
             data = json.loads(match.group(0))
         except ValueError as error:
             raise RuntimeError(f"exploration brain returned invalid JSON: {error}") from error
         kind = data.get("kind")
         if kind == "act":
-            return BrainDecision.act(str(data.get("instruction") or ""), title=str(data.get("title") or ""), model_calls=1)
+            return BrainDecision.act(str(data.get("instruction") or ""), title=str(data.get("title") or ""), model_calls=1, trace=trace)
         if kind == "finding":
             return BrainDecision.finding(
                 title=str(data.get("title") or "Suspected issue"),
@@ -323,7 +362,8 @@ class ChatCompletionsBrain:
                 severity=str(data.get("severity") or "medium"),
                 confidence=float(data.get("confidence") or 0.5),
                 model_calls=1,
+                trace=trace,
             )
         if kind == "finish":
-            return BrainDecision.finish(str(data.get("summary") or "Exploration finished"), model_calls=1)
-        return BrainDecision.finish(f"Brain returned an unknown decision kind {kind!r}", model_calls=1)
+            return BrainDecision.finish(str(data.get("summary") or "Exploration finished"), model_calls=1, trace=trace)
+        return BrainDecision.finish(f"Brain returned an unknown decision kind {kind!r}", model_calls=1, trace=trace)

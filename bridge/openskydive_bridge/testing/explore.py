@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from .browser import AiActor, ArtifactSink, BrowserApp, Observation
+from .browser import AiActor, ArtifactSink, BrowserApp, ModelTrace, Observation
 from .safety import SessionPolicy
 
 # The same instruction leaving the page unchanged this many times in a row is a loop: the brain is stuck.
@@ -108,10 +108,11 @@ class BrainDecision:
     confidence: float = 0.5
     model_calls: int = 1
     cost_usd: float = 0.0
+    trace: ModelTrace | None = None
 
     @classmethod
-    def act(cls, instruction: str, *, title: str = "", model_calls: int = 1, cost_usd: float = 0.0) -> "BrainDecision":
-        return cls(kind="act", instruction=instruction, title=title, model_calls=model_calls, cost_usd=cost_usd)
+    def act(cls, instruction: str, *, title: str = "", model_calls: int = 1, cost_usd: float = 0.0, trace: ModelTrace | None = None) -> "BrainDecision":
+        return cls(kind="act", instruction=instruction, title=title, model_calls=model_calls, cost_usd=cost_usd, trace=trace)
 
     @classmethod
     def finding(
@@ -124,12 +125,13 @@ class BrainDecision:
         confidence: float = 0.5,
         model_calls: int = 1,
         cost_usd: float = 0.0,
+        trace: ModelTrace | None = None,
     ) -> "BrainDecision":
-        return cls(kind="finding", title=title, expected=expected, actual=actual, severity=severity, confidence=confidence, model_calls=model_calls, cost_usd=cost_usd)
+        return cls(kind="finding", title=title, expected=expected, actual=actual, severity=severity, confidence=confidence, model_calls=model_calls, cost_usd=cost_usd, trace=trace)
 
     @classmethod
-    def finish(cls, summary: str = "", *, model_calls: int = 1, cost_usd: float = 0.0) -> "BrainDecision":
-        return cls(kind="finish", summary=summary, model_calls=model_calls, cost_usd=cost_usd)
+    def finish(cls, summary: str = "", *, model_calls: int = 1, cost_usd: float = 0.0, trace: ModelTrace | None = None) -> "BrainDecision":
+        return cls(kind="finish", summary=summary, model_calls=model_calls, cost_usd=cost_usd, trace=trace)
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,7 @@ class Explorer:
         wall_clock: Callable[[], str] = _iso_now,
         max_text_chars: int = 8000,
         include_screenshots: bool = False,
+        record_model_io: bool = False,
     ):
         self.browser = browser
         self.actor = actor
@@ -189,6 +192,7 @@ class Explorer:
         self.wall_clock = wall_clock
         self.max_text_chars = max_text_chars
         self.include_screenshots = include_screenshots
+        self.record_model_io = record_model_io
 
     def _save_evidence(self, observation: Observation, *, finding_key: str, filename: str) -> str | None:
         if self.artifacts is None or not observation.screenshot:
@@ -402,10 +406,13 @@ class Explorer:
                 self.emit({"type": "step_started", "step": f"explore-{seq}", "action": "ai", "title": title})
                 acted = None
                 error = ""
+                traces: list[dict[str, Any]] = [decision.trace.to_dict()] if self.record_model_io and decision.trace is not None else []
                 try:
                     acted = self.actor.act(decision.instruction, observation, context=[charter.name, charter.goal])
                     model_calls += acted.model_calls
                     cost_usd += acted.cost_usd
+                    if self.record_model_io and acted.trace is not None:
+                        traces.append(acted.trace.to_dict())
                     if not acted.ok:
                         error = acted.note or "AI action failed"
                 except Exception as exc:
@@ -425,6 +432,7 @@ class Explorer:
                         "instruction": decision.instruction,
                         "note": acted.note if acted else "",
                         **(acted.data if acted else {}),
+                        **({"model": traces} if traces else {}),
                     },
                     "error": error,
                     "started_at": step_started_at,

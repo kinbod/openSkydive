@@ -54,6 +54,7 @@ export interface ReportStep {
   result?: {
     ai?: { replayed?: boolean; replay_error?: string; learned?: { target?: unknown } | null };
     heal?: { found?: boolean; looked_for?: string; suggested?: unknown; reason?: string };
+    model?: { purpose?: string; prompt?: string; response?: string; model?: string }[];
   };
 }
 
@@ -551,6 +552,20 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
     if (suggestions.length > 0) {
       reportHost.append(el("h4", {}, [t.learnedTitle]), el("ul", { class: "testing-learned" }, suggestions));
     }
+    // With the switch on, each step shows what its model calls were asked and answered, for tuning prompts and cost.
+    const calls: HTMLElement[] = [];
+    for (const item of report.steps ?? []) {
+      const place = ownerStep(item);
+      const ownerName = place === null ? item.case_key ?? "explore" : place.owner.name || place.owner.id;
+      const stepTitle = item.title || (place === null ? item.step_id ?? "" : place.stepId);
+      for (const call of item.result?.model ?? []) {
+        const body = el("pre", {}, [`${call.prompt ?? ""}\n--- ${call.response ?? ""}`]);
+        calls.push(el("details", { class: "testing-model-io" }, [el("summary", {}, [`${ownerName} › ${stepTitle} · ${call.purpose ?? ""} · ${call.model ?? ""}`]), body]));
+      }
+    }
+    if (calls.length > 0) {
+      reportHost.append(el("h4", {}, [t.modelIo]), el("div", { class: "testing-model-calls" }, calls));
+    }
     if (deps.upload !== undefined && report !== null) {
       const upload = el("button", { type: "button" }, [t.upload]);
       upload.addEventListener("click", async () => {
@@ -771,6 +786,10 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
     screenshots.checked = session.sendScreenshots;
     screenshots.addEventListener("change", () => setSession({ sendScreenshots: screenshots.checked }));
     panel.append(el("label", { class: "testing-inline" }, [screenshots, t.sendScreenshots]));
+    const modelIo = el("input", { type: "checkbox" });
+    modelIo.checked = session.recordModelIo;
+    modelIo.addEventListener("change", () => setSession({ recordModelIo: modelIo.checked }));
+    panel.append(el("label", { class: "testing-inline" }, [modelIo, t.recordModelIo]));
 
     const start = el("button", { type: "button", class: "testing-start" }, [t.start]);
     start.addEventListener("click", async () => {

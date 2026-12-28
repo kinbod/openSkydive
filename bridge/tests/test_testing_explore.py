@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
 from openskydive_bridge.testing.explore import BrainDecision, Budget, Charter, Explorer
 from openskydive_bridge.testing.report import LocalArtifactStore
 
@@ -230,6 +230,31 @@ def test_exploration_does_not_treat_a_repeated_action_that_changes_the_page_as_a
     assert len(result.steps) == 5
     assert all(context.hint == "" for context in brain.contexts)
     assert not any(event["type"] == "explore_loop" for event in events)
+
+
+def test_exploration_records_model_io_per_step_only_when_asked():
+    class TracingBrain(ScriptedBrain):
+        def decide(self, context):
+            decision = super().decide(context)
+            return BrainDecision(kind=decision.kind, instruction=decision.instruction, title=decision.title, summary=decision.summary, model_calls=1,
+                                 trace=ModelTrace(purpose="decide", prompt=f"goal: {context.charter.goal}", response=decision.kind, model="test-model"))
+
+    class TracingActor(ScriptedActor):
+        def act(self, instruction, observation, *, context=()):
+            self.seen.append(instruction)
+            return ActorResult(ok=True, note="acted", model_calls=1, trace=ModelTrace(purpose="act", prompt=instruction, response="acted", model="test-model"))
+
+    def run(**options):
+        browser = ExploreBrowser()
+        brain = TracingBrain([BrainDecision.act("open settings", title="Open settings"), BrainDecision.finish("done")])
+        result = Explorer(browser, TracingActor(browser), brain, **options).run(charter())
+        return result.steps[0]["result"]
+
+    model = run(record_model_io=True)["model"]
+    assert [item["purpose"] for item in model] == ["decide", "act"]
+    assert model[0]["prompt"] == "goal: Find bugs in settings"
+    assert model[1]["response"] == "acted"
+    assert "model" not in run()
 
 
 def test_exploration_budget_stops_and_never_issues_more_actions():

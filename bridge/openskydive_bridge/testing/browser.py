@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, Sequence
+from typing import Any, ClassVar, Protocol, Sequence
 
 
 @dataclass(frozen=True)
@@ -37,12 +37,33 @@ class ElementMatch:
 
 
 @dataclass(frozen=True)
+class ModelTrace:
+    """What one model call was asked and what it answered, kept short for the report when the session asks for it."""
+
+    purpose: str  # "act" | "judge" | "suggest" | "decide"
+    prompt: str = ""
+    response: str = ""
+    model: str = ""
+    PROMPT_CHARS: ClassVar[int] = 2000
+    RESPONSE_CHARS: ClassVar[int] = 500
+
+    def __post_init__(self) -> None:
+        # Bounded where it is made, so a long page never sits in memory or in the report.
+        object.__setattr__(self, "prompt", self.prompt[: self.PROMPT_CHARS])
+        object.__setattr__(self, "response", self.response[: self.RESPONSE_CHARS])
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"purpose": self.purpose, "prompt": self.prompt, "response": self.response, "model": self.model}
+
+
+@dataclass(frozen=True)
 class ActorResult:
     ok: bool
     note: str = ""
     model_calls: int = 1
     cost_usd: float = 0.0
     data: dict[str, Any] = field(default_factory=dict)
+    trace: ModelTrace | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +73,7 @@ class JudgeResult:
     model_calls: int = 1
     cost_usd: float = 0.0
     visual: bool = False  # the judgement was made from the screenshot, not only from page text
+    trace: ModelTrace | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +86,7 @@ class HealSuggestion:
     reason: str = ""
     model_calls: int = 1
     cost_usd: float = 0.0
+    trace: ModelTrace | None = None
 
 
 class BrowserApp(Protocol):
