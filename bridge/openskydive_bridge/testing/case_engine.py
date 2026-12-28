@@ -119,9 +119,14 @@ def _take_recorded_actions(browser: BrowserApp) -> list[dict[str, Any]]:
 
 
 def _learned_from_actions(actions: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """The first click the page received, as a locator chain a person can keep in the case."""
-    click = next((item for item in actions if item.get("kind") == "click" and item.get("selector")), None)
-    if click is None:
+    """A single click the page received, as a locator chain a person can keep in the case.
+
+    Anything more (typing, keys, a second click) is not one deterministic action, so nothing is offered.
+    """
+    if len(actions) != 1:
+        return None
+    click = actions[0]
+    if click.get("kind") != "click" or not click.get("selector"):
         return None
     fallback: list[dict[str, Any]] = []
     if click.get("role") and click.get("name"):
@@ -349,29 +354,47 @@ class CaseRunner:
                 if downloaded is not None:
                     result["saved"] = str(downloaded)
             elif step.action == "ai":
-                if self.actor is None:
-                    raise StepFailed("no AI actor configured for an ai step")
                 assert step.instruction is not None
                 if self.policy is not None:
                     refusal = self.policy.refusal_for_instruction(step.instruction)
                     if refusal is not None:
                         raise StepFailed(f"Not run: {refusal}")
-                observation = browser.observe()
-                _start_recording(browser)
-                acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
-                actions = _take_recorded_actions(browser)
-                calls += acted.model_calls
-                cost += acted.cost_usd
-                # What the page received during the step is evidence; a passed step also teaches a target to keep.
-                result["ai"] = {
-                    "ok": acted.ok,
-                    "note": acted.note,
-                    **acted.data,
-                    "actions": actions,
-                    "learned": _learned_from_actions(actions) if acted.ok else None,
-                }
-                if not acted.ok:
-                    raise StepFailed(acted.note or "AI step failed")
+                replay: dict[str, Any] | None = None
+                replay_error: str | None = None
+                if step.learned is not None:
+                    # A target kept from a passed run is tried first: the same click, no model call. The instruction's
+                    # safety check above applies to it exactly as to the model-driven path. Only a failed lookup falls
+                    # back to the model; a click that was dispatched and then failed is a real step failure.
+                    try:
+                        resolved = resolve_target(step.learned.target, browser)
+                    except Exception as error:  # not on the page any more: the model gets its turn
+                        replay_error = str(error)
+                    else:
+                        browser.click(resolved.match)
+                        replay = {"ok": True, "replayed": True, "locator": resolved.trace()}
+                if replay is not None:
+                    result["ai"] = replay
+                else:
+                    if self.actor is None:
+                        raise StepFailed("no AI actor configured for an ai step")
+                    observation = browser.observe()
+                    _start_recording(browser)
+                    acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
+                    actions = _take_recorded_actions(browser)
+                    calls += acted.model_calls
+                    cost += acted.cost_usd
+                    # What the page received during the step is evidence; a passed step also teaches a target to keep.
+                    result["ai"] = {
+                        "ok": acted.ok,
+                        "note": acted.note,
+                        **acted.data,
+                        "replayed": False,
+                        **({"replay_error": replay_error} if replay_error is not None else {}),
+                        "actions": actions,
+                        "learned": _learned_from_actions(actions) if acted.ok else None,
+                    }
+                    if not acted.ok:
+                        raise StepFailed(acted.note or "AI step failed")
             elif step.action == "assert":
                 observation = browser.observe()
                 assertions, check_calls, check_cost = self._evaluate_checks(step.checks, observation, step_key=step.id)

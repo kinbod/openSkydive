@@ -210,6 +210,16 @@ def check_from_dict(raw: Any, path: str) -> Check:
 
 
 @dataclass(frozen=True)
+class Learned:
+    """A deterministic target an ai step learned from a passed run; the engine tries it before asking the model."""
+
+    target: Locator
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"target": self.target.to_dict()}
+
+
+@dataclass(frozen=True)
 class Step:
     id: str
     action: str
@@ -224,6 +234,7 @@ class Step:
     timeout: float | None = None
     optional: bool = False
     retries: int = 0
+    learned: Learned | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"id": self.id, "action": self.action}
@@ -249,6 +260,8 @@ class Step:
             data["optional"] = True
         if self.retries:
             data["retries"] = self.retries
+        if self.learned is not None:
+            data["learned"] = self.learned.to_dict()
         return data
 
     @classmethod
@@ -283,13 +296,20 @@ class Step:
         instruction = data.get("instruction")
         if instruction is not None:
             instruction = _string(instruction, f"{path}.instruction")
+        learned: Learned | None = None
+        raw_learned = data.get("learned")
+        if raw_learned is not None:
+            _require(action == "ai", "learned is only allowed on ai steps", f"{path}.learned")
+            learned_data = _mapping(raw_learned, f"{path}.learned")
+            _require(set(learned_data) == {"target"}, "learned must have exactly one field: target", f"{path}.learned")
+            learned = Learned(target=locator_from_dict(learned_data["target"], f"{path}.learned.target"))
         checks: list[Check] = []
         raw_checks = data.get("checks")
         if raw_checks is not None:
             _require(isinstance(raw_checks, list), "checks must be a list", f"{path}.checks")
             _require(bool(raw_checks), "checks must not be empty", f"{path}.checks")
             checks = [check_from_dict(item, f"{path}.checks[{at}]") for at, item in enumerate(raw_checks)]
-        base_keys = {"id", "action", "title", "url", "target", "text", "key", "instruction", "checks", "timeout", "optional", "retries"}
+        base_keys = {"id", "action", "title", "url", "target", "text", "key", "instruction", "checks", "timeout", "optional", "retries", "learned"}
         allowed_params = {
             "wait": {"seconds", "value", "until"},
             "scroll": {"direction", "amount"},
@@ -352,6 +372,7 @@ class Step:
             timeout=timeout,
             optional=optional,
             retries=retries,
+            learned=learned,
         )
 
 

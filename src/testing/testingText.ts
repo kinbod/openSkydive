@@ -63,6 +63,12 @@ export interface TestingText {
   upload: string;
   allowRisky: string;
   sendScreenshots: string;
+  keepLearned: string;
+  forgetLearned: string;
+  learnedTitle: string;
+  learnedKept: string;
+  learnedRejected: string;
+  replays: string;
   start: string;
   stop: string;
   loadReport: string;
@@ -142,6 +148,12 @@ const EN: TestingText = {
   upload: "Upload results to backend",
   allowRisky: "Allow risky actions (send, delete, pay, submit)",
   sendScreenshots: "Send page screenshots to the model (costs more tokens)",
+  keepLearned: "Keep as click target",
+  forgetLearned: "Forget learned target",
+  learnedTitle: "Learned from this run",
+  learnedKept: "Learned target kept in the case",
+  learnedRejected: "Could not keep the learned target",
+  replays: "Replays",
   start: "Start test session",
   stop: "Stop test session",
   loadReport: "Load report JSON",
@@ -222,6 +234,12 @@ const ZH: TestingText = {
   upload: "上传结果到后端",
   allowRisky: "允许风险操作（发送、删除、支付、提交）",
   sendScreenshots: "把页面截图发给模型（消耗更多 token）",
+  keepLearned: "保留为点击目标",
+  forgetLearned: "忘记学习到的目标",
+  learnedTitle: "本次运行学到的",
+  learnedKept: "学习到的目标已写入用例",
+  learnedRejected: "无法保留学习到的目标",
+  replays: "回放",
   start: "开始测试会话",
   stop: "停止测试会话",
   loadReport: "载入报告 JSON",

@@ -738,10 +738,7 @@ def test_ai_visual_check_uses_a_vision_judge_when_one_is_configured():
 
 def test_ai_step_records_the_actions_the_page_received_and_learns_a_target():
     browser = FakeBrowser()
-    browser.page_actions = [
-        {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
-        {"kind": "type", "selector": "#user", "tag": "input", "role": "textbox", "name": "User", "valueLength": 6},
-    ]
+    browser.page_actions = [{"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"}]
     runner = CaseRunner(browser, actor=FakeActor())
     case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
     expected = list(browser.page_actions)
@@ -749,16 +746,21 @@ def test_ai_step_records_the_actions_the_page_received_and_learns_a_target():
     assert outcome.report["status"] == "passed"
     ai = outcome.steps[0]["result"]["ai"]
     assert ai["actions"] == expected
+    assert ai["replayed"] is False
     assert ai["learned"] == {"target": {"selector": "#login", "fallback": [{"role": "link", "name": "Login"}, {"text": "Login"}]}}
     assert ("start_recording",) in browser.calls
     assert browser.take_recorded_actions() == []  # the engine took them
 
 
-def test_ai_step_without_a_recorder_or_without_a_click_learns_nothing():
+def test_ai_step_without_a_recorder_or_with_more_than_one_action_learns_nothing():
     plain = FakeBrowser()
-    plain.page_actions = [{"kind": "type", "selector": "#user", "tag": "input", "role": "textbox", "name": "User", "valueLength": 6}]
+    # A click and then typing is not one deterministic action, so nothing is offered to keep.
+    plain.page_actions = [
+        {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
+        {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": 6},
+    ]
     expected = list(plain.page_actions)
-    case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Type the user name\n")
+    case = load_case("id: ai-rec\nname: AI rec\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
     outcome = CaseRunner(plain, actor=FakeActor()).run(case)
     assert outcome.steps[0]["result"]["ai"]["actions"] == expected
     assert outcome.steps[0]["result"]["ai"]["learned"] is None
@@ -770,6 +772,74 @@ def test_ai_step_without_a_recorder_or_without_a_click_learns_nothing():
     outcome = CaseRunner(NoRecorder(), actor=FakeActor()).run(case)
     assert outcome.steps[0]["result"]["ai"]["actions"] == []
     assert outcome.steps[0]["result"]["ai"]["learned"] is None
+
+
+def test_ai_step_replays_a_learned_target_without_calling_the_model():
+    browser = FakeBrowser()
+    actor = FakeActor()
+    case = load_case(
+        "id: ai-replay\nname: AI replay\nsteps:\n"
+        "  - id: do\n    action: ai\n    instruction: Sign in\n"
+        "    learned:\n      target: { selector: '#missing', fallback: [{ role: link, name: Login }] }\n"
+    )
+    outcome = CaseRunner(browser, actor=actor).run(case)
+    assert outcome.report["status"] == "passed"
+    ai = outcome.steps[0]["result"]["ai"]
+    assert ai["replayed"] is True
+    assert ai["locator"]["matched"].startswith("role=")
+    assert ("click", (0.25, 0.2), "Login") in browser.calls
+    # The model was not asked, and nothing new is learned from a replay.
+    assert outcome.usage_calls == 0
+    assert ai.get("learned") is None
+    assert ("start_recording",) not in browser.calls
+
+
+def test_ai_step_falls_back_to_the_model_when_the_learned_target_is_gone():
+    browser = FakeBrowser()
+    browser.page_actions = [{"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"}]
+    case = load_case(
+        "id: ai-replay\nname: AI replay\nsteps:\n"
+        "  - id: do\n    action: ai\n    instruction: Sign in\n"
+        "    learned:\n      target: { selector: '#gone' }\n"
+    )
+    outcome = CaseRunner(browser, actor=FakeActor()).run(case)
+    assert outcome.report["status"] == "passed"
+    ai = outcome.steps[0]["result"]["ai"]
+    assert ai["replayed"] is False
+    assert "could not find target" in ai["replay_error"]
+    assert outcome.usage_calls == 1
+    assert ai["learned"] == {"target": {"selector": "#login", "fallback": [{"role": "link", "name": "Login"}, {"text": "Login"}]}}
+
+
+def test_ai_step_replay_does_not_hand_a_failed_click_to_the_model():
+    class ClickFails(FakeBrowser):
+        def click(self, match):
+            raise RuntimeError("window closed")
+
+    case = load_case(
+        "id: ai-replay\nname: AI replay\nsteps:\n"
+        "  - id: do\n    action: ai\n    instruction: Sign in\n"
+        "    learned:\n      target: { selector: '#login' }\n"
+    )
+    outcome = CaseRunner(ClickFails(), actor=FakeActor()).run(case)
+    assert outcome.report["status"] == "failed"
+    assert "window closed" in outcome.steps[0]["error"]
+    assert outcome.usage_calls == 0
+
+
+def test_learned_is_only_allowed_on_ai_steps_and_round_trips():
+    case = load_case(
+        "id: ai-keep\nname: AI keep\nsteps:\n"
+        "  - id: do\n    action: ai\n    instruction: Sign in\n"
+        "    learned: { target: { selector: '#login', fallback: [{ text: Login }] } }\n"
+    )
+    step = case.steps[0]
+    assert step.learned is not None and step.learned.target.kind == "selector"
+    assert step.to_dict()["learned"] == {"target": {"selector": "#login", "fallback": [{"text": "Login"}]}}
+    with pytest.raises(CaseValidationError):
+        load_case("id: bad\nname: bad\nsteps:\n  - id: c\n    action: click\n    target: { text: Login }\n    learned: { target: { text: Login } }\n")
+    with pytest.raises(CaseValidationError):
+        load_case("id: bad\nname: bad\nsteps:\n  - id: a\n    action: ai\n    instruction: Go\n    learned: { selector: '#login' }\n")
 
 
 def test_ai_step_keeps_the_recorded_actions_but_learns_nothing_when_it_fails():

@@ -127,8 +127,23 @@ An `ai` step is driven by the desktop agent, so the engine cannot see which elem
 browser adapter installs a passive page listener (through the read-only CDP channel); after the step the report's
 `result.ai.actions` lists what the page received: clicks with a stable selector, role and name, typing with only
 the length of the field's value, and non-printing keys such as Enter or Tab. When the step passed and the page
-received a click, `result.ai.learned` holds that click as `{target: {selector, fallback}}`, a locator a person can
-copy into a deterministic `click` step so the next run needs no model call for it.
+received exactly one click, `result.ai.learned` holds that click as `{target: {selector, fallback}}`.
+
+The desktop report lists these as **Learned from this run** with a **Keep as click target** button, which writes
+the target into the step as a `learned` block (the step editor can forget it again):
+
+```yaml
+  - id: open-sign-in
+    action: ai
+    instruction: Open the sign in form
+    learned:
+      target: { selector: "#login", fallback: [{ role: link, name: Login }] }
+```
+
+On the next run the engine tries the learned target first, with its fallbacks, and does not ask the model when it
+is found (`result.ai.replayed: true`). When the page no longer has it, the model-driven path runs as before and the
+report says why the replay was skipped (`replay_error`). The instruction's safety check applies to the replay too,
+so a learned target never bypasses the risky-action policy.
 
 ## Free exploration
 

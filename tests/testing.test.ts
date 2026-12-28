@@ -400,6 +400,68 @@ describe("testing desktop view", () => {
     expect(captured.request?.session.sendScreenshots).toBe(true);
   });
 
+  it("keeps a learned target in the case YAML, and only on ai steps", () => {
+    const parsed = parseCaseYaml(
+      "id: ai-keep\nname: AI keep\nsteps:\n  - id: go\n    action: ai\n    instruction: Sign in\n    learned:\n      target: { selector: '#login', fallback: [{ role: link, name: Login }] }\n",
+    );
+    expect(parsed.steps[0]!.learned?.target.kind).toBe("selector");
+    expect(parsed.steps[0]!.learned?.target.value).toBe("#login");
+    expect(parsed.steps[0]!.learned?.target.fallback[0]?.name).toBe("Login");
+    const yaml = serializeCaseYaml(parsed);
+    expect(yaml).toContain("learned:");
+    expect(yaml).toContain('selector: "#login"');
+    expect(() =>
+      parseCaseYaml("id: bad\nname: bad\nsteps:\n  - id: c\n    action: click\n    target: { text: Login }\n    learned: { target: { text: Login } }\n"),
+    ).toThrow(CaseFormatError);
+  });
+
+  it("offers a learned target from the report and writes it into the case", async () => {
+    saveProject([parseCaseYaml("id: ai-keep\nname: AI keep\nsteps:\n  - id: go\n    action: ai\n    instruction: Sign in\n")], storage);
+    createTestingView(root, {
+      storage,
+      text: testingText("en"),
+      run: async () => ({
+        ok: true,
+        report: {
+          status: "passed",
+          steps: [
+            {
+              case_key: "ai-keep",
+              step_id: "ai-keep-go",
+              action: "ai",
+              title: "ai",
+              status: "passed",
+              result: { ai: { replayed: false, learned: { target: { selector: "#login", fallback: [{ role: "link", name: "Login" }] } } } },
+            },
+          ],
+        },
+      }),
+    });
+    const start = [...root.querySelectorAll("button")].find((button) => button.textContent === "Start test session")!;
+    start.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(root.textContent).toContain("AI keep › ai");
+    const keep = [...root.querySelectorAll("button")].find((button) => button.textContent === "Keep as click target")!;
+    keep.click();
+    const kept = loadProject(storage)[0]!.steps[0]!.learned!;
+    expect(kept.target.kind).toBe("selector");
+    expect(kept.target.value).toBe("#login");
+    expect([...root.querySelectorAll("button")].some((button) => button.textContent === "Keep as click target")).toBe(false);
+  });
+
+  it("lets a person forget a learned target in the step editor", () => {
+    saveProject(
+      [parseCaseYaml("id: ai-keep\nname: AI keep\nsteps:\n  - id: go\n    action: ai\n    instruction: Sign in\n    learned: { target: { selector: '#login' } }\n")],
+      storage,
+    );
+    createTestingView(root, { storage, text: testingText("en") });
+    expect(root.textContent).toContain("Replays: selector='#login'");
+    const forget = [...root.querySelectorAll("button")].find((button) => button.textContent === "Forget learned target")!;
+    forget.click();
+    expect(loadProject(storage)[0]!.steps[0]!.learned).toBeUndefined();
+  });
+
   it("can be previewed in Chinese", () => {
     saveProject([newTestCase("zh")], storage);
     createTestingView(root, { storage, text: testingText("zh-CN") });

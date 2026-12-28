@@ -10,6 +10,8 @@ import {
   defaultLocator,
   defaultSession,
   defaultStep,
+  describeLocator,
+  locatorFromRaw,
   newTestCase,
   parseCaseYaml,
   parseCasesYaml,
@@ -51,6 +53,14 @@ export interface ReportSummary {
   summary?: string;
   findings?: { title?: string; severity?: string; confidence?: number; url?: string; expected?: string; actual?: string; data?: { source?: string } }[];
   usage?: { model_calls?: number; cost_usd?: number };
+  steps?: {
+    case_key?: string;
+    step_id?: string;
+    action?: string;
+    title?: string;
+    status?: string;
+    result?: { ai?: { replayed?: boolean; replay_error?: string; learned?: { target?: unknown } | null } };
+  }[];
 }
 
 export interface TestingRunResult {
@@ -320,6 +330,15 @@ function stepEditor(
   if (step.action === "wait" && step.until === undefined)
     card.append(field(t.secondsField, input(String(step.seconds ?? 1), (value) => onChange({ ...step, seconds: Number(value) }), { type: "number", min: "0", step: "0.1" })));
   if (step.action === "ai") card.append(field(t.instructionField, textarea(step.instruction ?? "", (instruction) => onChange({ ...step, instruction }))));
+  if (step.action === "ai" && step.learned !== undefined) {
+    const forget = el("button", { type: "button" }, [t.forgetLearned]);
+    forget.addEventListener("click", () => {
+      const { learned: _drop, ...rest } = step;
+      onChange(rest);
+      onStructure();
+    });
+    card.append(el("div", { class: "testing-inline" }, [`${t.replays}: ${describeLocator(step.learned.target)}`, forget]));
+  }
   if (step.action === "scroll") {
     card.append(field("Direction", select(step.direction ?? "down", ["up", "down", "left", "right"] as const, (direction) => onChange({ ...step, direction }))));
     card.append(field("Amount", input(String(step.amount ?? 500), (value) => onChange({ ...step, amount: Number(value) }), { type: "number", min: "1" })));
@@ -466,6 +485,33 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
       );
     }
     reportHost.append(el("h4", {}, [t.findings]), list);
+    // A passed ai step may have learned a deterministic target; the person decides whether to keep it in the case.
+    const learnedRows: HTMLElement[] = [];
+    for (const item of report.steps ?? []) {
+      const target = item.result?.ai?.learned?.target;
+      if (item.status !== "passed" || item.action !== "ai" || target === undefined || target === null) continue;
+      const owner = cases.find((item_case) => item_case.id === item.case_key);
+      if (owner === undefined) continue;
+      const stepId = (item.step_id ?? "").startsWith(`${owner.id}-`) ? (item.step_id ?? "").slice(owner.id.length + 1) : item.step_id;
+      const at = owner.steps.findIndex((step) => step.id === stepId);
+      if (at < 0 || owner.steps[at]!.learned !== undefined) continue;
+      const keep = el("button", { type: "button" }, [t.keepLearned]);
+      keep.addEventListener("click", () => {
+        try {
+          const next = [...owner.steps];
+          next[at] = { ...next[at]!, learned: { target: locatorFromRaw(target, "learned.target") } };
+          updateCase({ ...owner, steps: next });
+          setStatus(t.learnedKept);
+        } catch (error) {
+          setStatus(`${t.learnedRejected}: ${(error as Error).message}`);
+        }
+        renderReport();
+      });
+      learnedRows.push(el("li", {}, [`${owner.name || owner.id} › ${item.title || stepId}`, keep]));
+    }
+    if (learnedRows.length > 0) {
+      reportHost.append(el("h4", {}, [t.learnedTitle]), el("ul", { class: "testing-learned" }, learnedRows));
+    }
     if (deps.upload !== undefined && report !== null) {
       const upload = el("button", { type: "button" }, [t.upload]);
       upload.addEventListener("click", async () => {

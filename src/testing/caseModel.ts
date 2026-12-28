@@ -38,6 +38,8 @@ export interface Step {
   until?: WaitUntil;
   /** How many times a failed step is run again; a pass on a later attempt is flaky. */
   retries?: number;
+  /** A target an ai step learned from a passed run; the runner tries it before asking the model. */
+  learned?: { target: Locator };
 }
 
 export type WaitUntil = {
@@ -160,7 +162,7 @@ export function defaultSession(): SessionConfig {
   };
 }
 
-function locatorFromRaw(raw: unknown, path: string): Locator {
+export function locatorFromRaw(raw: unknown, path: string): Locator {
   need(isRecord(raw), "must be a mapping", path);
   const known = new Set(["text", "role", "selector", "visual", "point", "name", "exact", "nth", "fallback"]);
   for (const key of Object.keys(raw)) need(known.has(key), `unknown field: ${key}`, path);
@@ -199,6 +201,12 @@ function locatorFromRaw(raw: unknown, path: string): Locator {
   }
   locator.fallback = fallback;
   return locator;
+}
+
+/** One line for a person: the locator the runner will try, in the same words the report uses. */
+export function describeLocator(locator: Locator): string {
+  if (locator.kind === "point") return `point=(${locator.x ?? 0.5}, ${locator.y ?? 0.5})`;
+  return `${locator.kind}='${locator.value}'${locator.kind === "role" && locator.name ? ` name='${locator.name}'` : ""}`;
 }
 
 export function locatorToYaml(locator: Locator): Record<string, unknown> {
@@ -336,6 +344,12 @@ function stepFromRaw(raw: unknown, index: number, path: string): Step {
     need(step.action === "wait", "until is only for wait steps", `${path}.until`);
     step.until = waitUntilFromRaw(raw["until"], `${path}.until`);
   }
+  if (raw["learned"] !== undefined) {
+    need(step.action === "ai", "learned is only for ai steps", `${path}.learned`);
+    const learned = raw["learned"];
+    need(isRecord(learned) && Object.keys(learned).length === 1 && learned["target"] !== undefined, "learned must have exactly one field: target", `${path}.learned`);
+    step.learned = { target: locatorFromRaw(learned["target"], `${path}.learned.target`) };
+  }
   for (const key of ["seconds", "amount"] as const) {
     const value = raw[key];
     if (value !== undefined) {
@@ -371,6 +385,7 @@ export function stepToYaml(step: Step): Record<string, unknown> {
   if (step.optional) out["optional"] = true;
   if (step.until !== undefined) out["until"] = step.until;
   if (step.retries !== undefined) out["retries"] = step.retries;
+  if (step.learned !== undefined) out["learned"] = { target: locatorToYaml(step.learned.target) };
   return out;
 }
 

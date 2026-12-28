@@ -14,8 +14,16 @@ from typing import Any, Mapping
 
 INSTALL = r"""
 (() => {
-  if (window.__openskydiveRecorder) return 'already';
+  const KEY = '__openskydiveRecords';
+  if (window.__openskydiveRecorder) {
+    window.__openskydiveRecorder.length = 0;
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+    return 'reset';
+  }
   const records = [];
+  // Kept in sessionStorage too, so a click that navigates away is still recorded when the next document is asked.
+  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(records)); } catch (e) {} };
+  const push = (record) => { records.push(record); keep(); };
   const unique = (s) => document.querySelectorAll(s).length === 1;
   const describe = (el) => {
     for (const attr of ['data-testid', 'id', 'name', 'aria-label', 'placeholder']) {
@@ -58,26 +66,31 @@ INSTALL = r"""
   const where = (el) => ({selector: describe(el), tag: el.tagName.toLowerCase(), role: role(el), name: name(el)});
   document.addEventListener('click', (e) => {
     const el = element(e);
-    if (el) records.push({kind: 'click', ...where(el)});
+    if (el) push({kind: 'click', ...where(el)});
   }, true);
   document.addEventListener('input', (e) => {
     const el = element(e);
-    if (el && typeof el.value === 'string') records.push({kind: 'type', ...where(el), valueLength: String(el.value.length)});
+    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length)});
   }, true);
   document.addEventListener('keydown', (e) => {
-    if (e.key.length !== 1) records.push({kind: 'press', key: e.key});
+    if (e.key.length !== 1) push({kind: 'press', key: e.key});
   }, true);
   window.__openskydiveRecorder = records;
+  try { sessionStorage.removeItem(KEY); } catch (e) {}
   return 'installed';
 })()
 """
 
 TAKE = r"""
 (() => {
-  const records = window.__openskydiveRecorder;
-  if (!records) return '[]';
+  const KEY = '__openskydiveRecords';
+  let records = window.__openskydiveRecorder;
+  if (!records) {
+    try { records = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) { records = []; }
+  }
   const taken = records.slice();
   records.length = 0;
+  try { sessionStorage.removeItem(KEY); } catch (e) {}
   return JSON.stringify(taken);
 })()
 """
