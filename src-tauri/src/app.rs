@@ -1991,8 +1991,19 @@ fn first_window(demo: bool, needs_welcome: impl FnOnce() -> bool, updated: bool)
 }
 
 /// The check starts the helper and may ask the login shell for the key: off the main thread.
+/// Whether a QA trial asked for the testing window at start. That window opens from the tray menu or from a
+/// command inside a webview, and a trial on a test X server has neither, so it names the window it wants on the
+/// command line. Nothing else reads the flag, and it opens no more than the tray menu does.
+fn testing_window_asked(command_line: &[std::ffi::OsString]) -> bool {
+    command_line.iter().any(|argument| argument == "--open-testing")
+}
+
 fn open_first_window(app: AppHandle, updated: bool) {
     std::thread::spawn(move || {
+        if testing_window_asked(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
+            let asked = app.clone();
+            let _ = app.run_on_main_thread(move || show_testing(&asked));
+        }
         let Some(first) = first_window(demo_from_env(), || needs_welcome(&app), updated) else { return };
         let shown = app.clone();
         let _ = app.run_on_main_thread(move || match first {
@@ -3347,6 +3358,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_named_qa_flag_opens_the_testing_window_at_start() {
+        let asked = |args: &[&str]| testing_window_asked(&args.iter().map(std::ffi::OsString::from).collect::<Vec<_>>());
+        assert!(asked(&["--open-testing"]));
+        assert!(asked(&["--fake", "--open-testing"]));
+        assert!(!asked(&[]), "a normal start opens nothing");
+        assert!(!asked(&["--open", "testing"]), "two arguments that say it apart do not");
+        assert!(!asked(&["--open-testing=yes"]), "the flag is matched whole, not by prefix");
+    }
+
     #[test]
     fn the_testing_request_names_the_build_and_keeps_the_token_out_of_the_file() {
         let sent = testing_request(serde_json::json!({"casesYaml": "cases: []", "token": "a project token"}), "0.3.4");

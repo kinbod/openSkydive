@@ -28,6 +28,7 @@ can be imported/exported. The backend stores reports and evidence (PostgreSQL + 
 | Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py` | Implemented; verified on Windows with real Chrome 159 and Edge + the computer-use driver (goto, text/role/selector locators, real click/type/select, CDP file upload, console/network capture, screenshots, cleanup) |
 | AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py` | Implemented and tested with fake agent / mocked HTTP |
 | Session runner + Tauri commands (`start_testing_session`, `upload_testing_reports`) | `bridge/openskydive_bridge/testing/runner.py`, `src-tauri/src/app.rs`, `src/main.ts` | Wired end-to-end: UI → Rust → bridge runner → local queue → backend upload |
+| Checks across that boundary: the desktop's command line, request file and report, and the window on a test X server | `src-tauri/tests/testing_bridge.rs`, `qa/linux-smoke/testing_window.py` | Implemented and run in CI (`core`, `core-windows`, `ui-linux-smoke`) |
 | Testing protocol events | `protocol/testing.jsonl` | Implemented |
 
 The Python engine stays adapter-based: `BrowserApp` performs real browser GUI operations and `AiActor`
@@ -250,6 +251,13 @@ PYTHONPATH=bridge backend/.venv/Scripts/python.exe -m pytest -q \
 # No browser, no model and no key. CI runs it in the `core` and `core-windows` jobs.
 OPENSKYDIVE_TEST_PYTHON=bridge/.venv/bin/python cargo test --manifest-path src-tauri/Cargo.toml \
   --test testing_bridge -- --ignored
+
+# The built app opens the testing window on a test X server and paints it (CI: the ui-linux-smoke job).
+# `--open-testing` exists for this trial alone: a trial has no tray menu to click and no webview to ask.
+PYTHONPATH=qa bridge/.venv/bin/python -m pytest -q qa/linux-smoke/test_testing_window.py
+xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- sh -c \
+  'openbox & PYTHONPATH=qa bridge/.venv/bin/python qa/linux-smoke/testing_window.py \
+     --app src-tauri/target/debug/openskydive --out /tmp/testing-window'
 
 # Desktop view tests
 npx tsc --noEmit && npx vitest run tests/testing.test.ts
