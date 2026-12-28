@@ -118,7 +118,7 @@ def run_session(
         name=str(request.get("name") or (cases[0].name if cases else "") or "Testing session"),
         charter=str(session.get("goal") or ""),
         model=str(request.get("model") or env.get("OPENSKYDIVE_MODEL") or ""),
-        client_version=str(request.get("client_version") or "0.3.3"),
+        client_version=str(request.get("client_version") or ""),
     )
     upload_result: dict[str, Any] = {"status": "disabled"}
     failure: Exception | None = None

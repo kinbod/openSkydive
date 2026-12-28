@@ -2208,6 +2208,16 @@ fn testing_invocation(app: &AppHandle, mut invocation: Invocation, token: Option
     invocation
 }
 
+/// The request as the bridge reads it: it names the desktop build that ran the session, and it carries no token,
+/// which goes to the child's environment instead of a file in the queue.
+fn testing_request(mut request: serde_json::Value, version: &str) -> serde_json::Value {
+    if let Some(fields) = request.as_object_mut() {
+        fields.remove("token");
+        fields.insert("client_version".into(), serde_json::json!(version));
+    }
+    request
+}
+
 /// Runs a configured-case and/or exploratory testing session in the bridge and stores its report locally.
 #[tauri::command]
 async fn start_testing_session(app: AppHandle, mut request: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -2215,9 +2225,8 @@ async fn start_testing_session(app: AppHandle, mut request: serde_json::Value) -
         return Err("A testing session is already running".into());
     }
     let token = request.get("token").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
-    if let Some(fields) = request.as_object_mut() {
-        fields.remove("token");
-    }
+    let version = app.package_info().version.to_string();
+    request = testing_request(request, &version);
     tauri::async_runtime::spawn_blocking(move || {
         if app.state::<Core>().testing_process.lock().unwrap().is_some() {
             return Err("A testing session is already running".into());
@@ -3338,6 +3347,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_testing_request_names_the_build_and_keeps_the_token_out_of_the_file() {
+        let sent = testing_request(serde_json::json!({"casesYaml": "cases: []", "token": "a project token"}), "0.3.4");
+        assert_eq!(sent["client_version"], "0.3.4");
+        assert!(sent.get("token").is_none(), "the token would be written into the queue folder");
+        // A request from a window that said nothing still names the build that ran the session.
+        assert_eq!(testing_request(serde_json::json!({"session": {}}), "1.2.3")["client_version"], "1.2.3");
+    }
+
     #[test]
     fn setup_connections_require_idle_non_private_non_demo_settings() {
         let normal = Settings::default();
