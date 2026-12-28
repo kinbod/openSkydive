@@ -15,6 +15,7 @@ window with a throwaway profile, and the adapter group sends real clicks and key
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -52,6 +53,14 @@ DOCS = """<!doctype html><html><head><title>Docs</title></head><body>
 <h1>Documentation</h1><a id="back" href="/login">Back</a>
 </body></html>
 """
+# Reports where a real click landed, in CSS pixels, so the image-to-page mapping is measured and not assumed.
+CLICKS = """<!doctype html><html><head><title>Clicks</title></head><body style="margin:0">
+<script>window.seen = []; document.addEventListener('mousedown', function (e) {
+  window.seen.push([e.clientX, e.clientY]);
+}, true);</script>
+<p id="note">click anywhere</p>
+</body></html>
+"""
 CONTROLS = {"#docs", "#user", "#pass", "#go"}
 
 
@@ -72,7 +81,7 @@ DRIVER = pytest.mark.skipif(not _driver_ready(), reason="the built computer-use 
 
 class _Pages(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 - the name the server asks for
-        body = DOCS if self.path.startswith("/docs") else LOGIN
+        body = DOCS if self.path.startswith("/docs") else CLICKS if self.path.startswith("/clicks") else LOGIN
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -237,3 +246,22 @@ def test_the_page_state_and_a_window_image_arrive(browser):
     assert observation.title == "Sign in" and "Sign in to continue" in observation.text
     assert observation.url.endswith("/login")
     assert observation.screenshot[:4] == b"\x89PNG", "the driver returned no window image"
+
+
+@DRIVER
+def test_a_normalized_point_lands_where_the_page_reads_it(browser, site):
+    """The window image is in device pixels and the point is a share of the CSS page: the page itself says whether
+    the click arrived at the place the numbers name, which is the only proof that survives a scaled display."""
+    browser.goto(f"{site}/clicks")
+    size = browser._cdp.viewport()
+    assert size, "the page answered no size"
+    inner_w, inner_h, ratio = size
+    browser._cdp.evaluate("window.seen = []")
+    browser.click(browser.point(0.25, 0.40))
+    browser.wait(0.5)
+    seen = json.loads(browser._cdp.evaluate("JSON.stringify(window.seen)") or "[]")
+    assert seen, "the page saw no click at all"
+    landed = seen[-1]
+    assert abs(landed[0] - inner_w * 0.25) <= 6 and abs(landed[1] - inner_h * 0.40) <= 6, (
+        f"aimed at {inner_w * 0.25:.0f},{inner_h * 0.40:.0f} of a {inner_w}x{inner_h} page at {ratio}x, page saw {landed}"
+    )

@@ -404,6 +404,13 @@ class BrowserCdp:
         self._send("DOM.setFileInputFiles", {"nodeId": node_id, "files": [path]})
         return True
 
+    def viewport(self) -> tuple[float, float, float] | None:
+        """The page's CSS size and its device pixel ratio: what turns a point into the window image's pixels."""
+        value = self.evaluate("({w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1})")
+        if isinstance(value, dict) and value.get("w") and value.get("h"):
+            return float(value["w"]), float(value["h"]), float(value.get("dpr") or 1)
+        return None
+
     def page_state(self) -> tuple[str, str]:
         value = self.evaluate("({url: location.href, title: document.title})")
         if isinstance(value, dict):
@@ -529,6 +536,8 @@ class ComputerUseBrowser:
         self._url = ""
         self._title = ""
         self._size = (width, height)
+        self._viewport_size: tuple[float, float] | None = None
+        self._viewport_for: tuple[int, int] | None = None
         self._running = False
 
     # lifecycle
@@ -929,21 +938,44 @@ class ComputerUseBrowser:
             raise RuntimeError("browser is not started")
         return self._app
 
+    def _viewport(self) -> tuple[float, float]:
+        """The page's CSS size, asked once per window size: it is what a normalized point is measured against."""
+        if self._viewport_size is None or self._viewport_for != self._size:
+            found = (0.0, 0.0)
+            if self._cdp is not None:
+                try:
+                    size = self._cdp.viewport()
+                except Exception:
+                    size = None
+                if size:
+                    found = (size[0], size[1])
+            self._viewport_size = found
+            self._viewport_for = self._size
+        return self._viewport_size
+
     def _image_point(self, match: ElementMatch) -> tuple[int, int]:
+        """Where a page point lands in the delivered window image.
+
+        The image is in device pixels and the page in CSS ones, so the point scales by their ratio: on a 200%
+        display, treating the two as one unit lands hundreds of pixels from what was aimed at.
+        """
         width, height = self._size
-        rect = match.rect or {}
         content_w, content_h = max(1, width - 64), max(1, height - 38)
-        if rect.get("innerW") and rect.get("innerH"):
-            # Delivered window images carry 64/38 px ruler margins; the page viewport sits inside that content area.
-            # The image is in device pixels and the page reports CSS pixels, so the point scales by their ratio: on a
-            # 200% display, adding the page's numbers to an image offset lands hundreds of pixels from the element.
-            inner_w, inner_h = float(rect["innerW"]), float(rect["innerH"])
-            scale = content_w / inner_w if inner_w > 0 else 1.0
-            left = max(0.0, (content_w - inner_w * scale) / 2)
-            top = max(0.0, content_h - inner_h * scale)
-            return round(float(rect.get("x") or 0) * scale + left), round(float(rect.get("y") or 0) * scale + top)
-        x, y = match.point
-        return round(x * content_w), round(y * content_h)
+        rect = match.rect or {}
+        inner_w, inner_h = float(rect.get("innerW") or 0), float(rect.get("innerH") or 0)
+        if not (inner_w and inner_h):
+            inner_w, inner_h = self._viewport()
+        if not (inner_w and inner_h):
+            # No page size to go by: the image is all there is, which is the answer on an unscaled display.
+            x, y = match.point
+            return round(x * content_w), round(y * content_h)
+        scale = content_w / inner_w
+        # Delivered window images carry 64/38 px ruler margins; the page sits inside that content area, below the
+        # window's own top edge.
+        left = max(0.0, (content_w - inner_w * scale) / 2)
+        top = max(0.0, content_h - inner_h * scale)
+        x, y = (float(rect.get("x") or 0), float(rect.get("y") or 0)) if rect else (match.point[0] * inner_w, match.point[1] * inner_h)
+        return round(x * scale + left), round(y * scale + top)
 
     def click(self, match: ElementMatch) -> None:
         app = self._require_app()

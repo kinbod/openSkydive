@@ -664,6 +664,43 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         adapter.close()
 
 
+def test_a_point_locator_lands_where_the_page_thinks_it_is():
+    # The same 200% display as above: a normalized point names a CSS position, and the image needs it scaled and
+    # moved below the window's own top edge. Without that, the click lands 45 px higher than what was aimed at.
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._size = (2112, 1532)
+    adapter._viewport_size, adapter._viewport_for = (1087.0, 765.0), (2112, 1532)
+    found = adapter._image_point(adapter.point(0.05, 0.15))
+    assert abs(found[0] - 102) <= 3 and abs(found[1] - 269) <= 3, found
+
+
+def test_a_point_locator_on_a_plain_display_stays_where_it_was():
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._size = (1151, 803)
+    adapter._viewport_size, adapter._viewport_for = (1087.0, 765.0), (1151, 803)
+    assert adapter._image_point(adapter.point(0.5, 0.5)) == (544, 382)
+
+
+def test_a_point_locator_without_a_page_size_falls_back_to_the_image():
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._size = (2112, 1532)
+    assert adapter._image_point(adapter.point(0.5, 0.5)) == (1024, 747)
+
+
+def test_the_cdp_page_size_answers_css_pixels_and_the_ratio():
+    class SizedCdp(BrowserCdp):
+        def evaluate(self, expression):
+            return {"w": 1087, "h": 765, "dpr": 2}
+
+    assert SizedCdp(0).viewport() == (1087.0, 765.0, 2.0)
+
+    class SilentCdp(BrowserCdp):
+        def evaluate(self, expression):
+            return None
+
+    assert SilentCdp(0).viewport() is None
+
+
 def test_a_viewport_point_is_scaled_into_the_window_image():
     # Measured on a 200% display: a 2112x1532 window image over a 1087x765 CSS viewport. The page was asked to
     # report where each image point landed, and these are the pairs it answered with.
