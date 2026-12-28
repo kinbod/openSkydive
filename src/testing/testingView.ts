@@ -85,6 +85,10 @@ export function describeTestingEvent(event: Record<string, unknown>): string {
       return `Step: ${text("title") || text("step")}`;
     case "step_finished":
       return `  ${text("status")}${text("error") ? `: ${text("error")}` : ""}`;
+    case "step_retry": {
+      const attempt = typeof event["attempt"] === "number" ? String(event["attempt"]) : text("attempt");
+      return `  retry #${attempt}${text("error") ? `: ${text("error")}` : ""}`;
+    }
     case "assertion":
       return `  ${event["passed"] === false ? "FAIL" : "PASS"} ${text("kind")}: ${text("message") || text("expected")}`;
     case "case_finished":
@@ -312,7 +316,8 @@ function stepEditor(
   if (step.action === "goto") card.append(field(t.urlField, input(step.url ?? "", (url) => onChange({ ...step, url }))));
   if (step.action === "type") card.append(field(t.textField, input(step.text ?? "", (text) => onChange({ ...step, text }))));
   if (step.action === "press") card.append(field(t.keyField, input(step.key ?? "", (key) => onChange({ ...step, key }))));
-  if (step.action === "wait")
+  // A wait step with an `until` condition is edited in the YAML view; the form only offers the fixed sleep.
+  if (step.action === "wait" && step.until === undefined)
     card.append(field(t.secondsField, input(String(step.seconds ?? 1), (value) => onChange({ ...step, seconds: Number(value) }), { type: "number", min: "0", step: "0.1" })));
   if (step.action === "ai") card.append(field(t.instructionField, textarea(step.instruction ?? "", (instruction) => onChange({ ...step, instruction }))));
   if (step.action === "scroll") {

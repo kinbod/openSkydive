@@ -490,3 +490,218 @@ def test_case_on_failure_continue_runs_following_steps():
     outcome = runner.run(case)
     assert outcome.report["status"] == "failed"
     assert [step["status"] for step in outcome.steps] == ["failed", "passed"]
+
+
+def _clocked(browser):
+    """A clock that only moves when the browser is asked to wait, so condition waits never sleep in tests."""
+    now = [0.0]
+
+    def clock():
+        return now[0]
+
+    original_wait = browser.wait
+
+    def wait(seconds):
+        now[0] += max(0.0, seconds)
+        original_wait(seconds)
+
+    browser.wait = wait
+    return clock
+
+
+def test_wait_until_text_passes_once_the_text_appears():
+    browser = FakeBrowser()
+    clock = _clocked(browser)
+    polls = {"count": 0}
+    original_observe = browser.observe
+
+    def observe():
+        polls["count"] += 1
+        seen = original_observe()
+        if polls["count"] < 3:
+            return Observation(url=seen.url, title=seen.title, text="Loading")
+        return Observation(url=seen.url, title=seen.title, text="Ready")
+
+    browser.observe = observe
+    runner = CaseRunner(browser, clock=clock)
+    case = load_case(
+        """
+        id: wait-text
+        name: Wait for text
+        steps:
+          - id: wait
+            action: wait
+            until:
+              text: Ready
+            timeout: 5
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    step = outcome.steps[0]
+    assert step["result"]["until"] == {"text": "Ready"}
+    assert step["result"]["waited_ms"] >= 0
+    assert polls["count"] == 3
+
+
+def test_wait_until_url_and_selector_pass_once_both_hold():
+    browser = FakeBrowser()
+    clock = _clocked(browser)
+    polls = {"count": 0}
+    original_state = browser.state
+    original_find_selector = browser.find_selector
+
+    def state():
+        polls["count"] += 1
+        if polls["count"] >= 2:
+            browser.current = "https://app.test/dashboard"
+        return original_state()
+
+    def find_selector(selector, *, nth=0):
+        if polls["count"] >= 2 and not browser._extra_elements:
+            browser._extra_elements.append({"text": "Stats", "selector": "#stats", "point": (0.1, 0.1)})
+        return original_find_selector(selector, nth=nth)
+
+    browser.state = state
+    browser.find_selector = find_selector
+    runner = CaseRunner(browser, clock=clock)
+    case = load_case(
+        """
+        id: wait-page
+        name: Wait for page
+        steps:
+          - id: wait
+            action: wait
+            until:
+              url: {contains: /dashboard}
+              selector: "#stats"
+            timeout: 5
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    assert outcome.steps[0]["result"]["until"] == {"url": {"contains": "/dashboard"}, "selector": "#stats"}
+
+
+def test_wait_until_times_out_with_a_clear_error():
+    browser = FakeBrowser()
+    clock = _clocked(browser)
+    runner = CaseRunner(browser, clock=clock)
+    case = load_case(
+        """
+        id: wait-timeout
+        name: Wait timeout
+        steps:
+          - id: wait
+            action: wait
+            until:
+              text: Never shown
+            timeout: 2
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    error = outcome.steps[0]["error"]
+    assert "timed out" in error and "text" in error
+
+
+def test_wait_until_validation():
+    case = load_case(
+        """
+        id: w
+        name: W
+        steps:
+          - id: wait
+            action: wait
+            until:
+              url: {contains: /dash}
+              text: Ready
+              selector: "#stats"
+            timeout: 3
+        """
+    )
+    step = case.steps[0]
+    assert step.params["until"] == {"url": {"contains": "/dash"}, "text": "Ready", "selector": "#stats"}
+    assert step.timeout == 3
+    assert load_case(dump_case(case)) == case
+
+    with pytest.raises(CaseValidationError, match="until"):
+        load_case("id: w\nname: W\nsteps:\n  - id: wait\n    action: wait\n    until: {bogus: 1}\n")
+    with pytest.raises(CaseValidationError, match="until"):
+        load_case("id: w\nname: W\nsteps:\n  - id: wait\n    action: wait\n    until: ready\n")
+    with pytest.raises(CaseValidationError, match="until"):
+        load_case("id: w\nname: W\nsteps:\n  - id: wait\n    action: wait\n    until: {}\n")
+    with pytest.raises(CaseValidationError, match="until"):
+        load_case("id: w\nname: W\nsteps:\n  - id: wait\n    action: wait\n    seconds: 1\n    until: {text: Ready}\n")
+
+
+def test_step_retries_pass_on_a_later_attempt_and_mark_the_step_flaky():
+    browser = FakeBrowser()
+    calls = {"count": 0}
+    original_find_text = browser.find_text
+
+    def find_text(text, **options):
+        calls["count"] += 1
+        return None if calls["count"] == 1 else original_find_text(text, **options)
+
+    browser.find_text = find_text
+    events: list[dict] = []
+    runner = CaseRunner(browser, events=events.append)
+    case = load_case(
+        """
+        id: retry
+        name: Retry
+        steps:
+          - id: click
+            action: click
+            retries: 2
+            target: {text: Login}
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "passed"
+    step = outcome.steps[0]
+    assert step["attempts"] == 2
+    assert step["flaky"] is True
+    retries = [event for event in events if event["type"] == "step_retry"]
+    assert [(event["step"], event["attempt"], event["error"]) for event in retries] == [("click", 2, "could not find target: text='Login'")]
+
+
+def test_step_retries_exhausted_reports_every_attempt():
+    browser = FakeBrowser()
+    runner = CaseRunner(browser)
+    case = load_case(
+        """
+        id: retry-fail
+        name: Retry fail
+        steps:
+          - id: click
+            action: click
+            retries: 2
+            target: {text: Missing}
+        """
+    )
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assert outcome.steps[0]["attempts"] == 3
+    assert outcome.steps[0]["flaky"] is False
+
+
+def test_step_without_retries_runs_once():
+    browser = FakeBrowser()
+    runner = CaseRunner(browser)
+    case = load_case("id: once\nname: Once\nsteps:\n  - id: click\n    action: click\n    target: {text: Missing}\n")
+    outcome = runner.run(case)
+    assert outcome.report["status"] == "failed"
+    assert outcome.steps[0]["attempts"] == 1
+    assert outcome.steps[0]["flaky"] is False
+
+
+def test_step_retries_validation():
+    case = load_case("id: r\nname: R\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: 2\n")
+    assert case.steps[0].retries == 2
+    assert load_case(dump_case(case)) == case
+    with pytest.raises(CaseValidationError, match="retries"):
+        load_case("id: r\nname: R\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: -1\n")
+    with pytest.raises(CaseValidationError, match="retries"):
+        load_case("id: r\nname: R\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: many\n")

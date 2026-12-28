@@ -35,6 +35,10 @@ class StepFailed(Exception):
     pass
 
 
+WAIT_POLL_SECONDS = 0.25
+DEFAULT_WAIT_TIMEOUT = 10.0
+
+
 def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -67,6 +71,34 @@ def _check_url_or_title(kind: str, expected: Any, actual: str) -> tuple[bool, st
     else:
         ok = actual == str(spec.get("equals", expected))
     return ok, f"{kind}: expected {expected!r}, got {actual!r}"
+
+
+def _url_matches(expected: Any, actual: str) -> bool:
+    return _check_url_or_title("url", expected, actual)[0]
+
+
+def _unmet_conditions(browser: BrowserApp, until: Mapping[str, Any]) -> list[str]:
+    """The wait conditions that do not hold yet, in the order they were written."""
+    unmet: list[str] = []
+    if "url" in until and not _url_matches(until["url"], browser.state().url):
+        unmet.append("url")
+    if "text" in until and str(until["text"]) not in browser.observe().text:
+        unmet.append("text")
+    if "selector" in until and browser.find_selector(str(until["selector"])) is None:
+        unmet.append("selector")
+    return unmet
+
+
+def _wait_until(browser: BrowserApp, until: Mapping[str, Any], timeout: float, clock: Callable[[], float]) -> float:
+    """Poll the browser until every condition holds. Raises StepFailed when the time runs out."""
+    started = clock()
+    while True:
+        unmet = _unmet_conditions(browser, until)
+        if not unmet:
+            return clock() - started
+        if clock() - started >= timeout:
+            raise StepFailed(f"wait timed out after {timeout:g}s; still waiting for {', '.join(unmet)}")
+        browser.wait(WAIT_POLL_SECONDS)
 
 
 class CaseRunner:
@@ -225,9 +257,15 @@ class CaseRunner:
                 result["url"] = target_url
                 browser.goto(target_url)
             elif step.action == "wait":
-                seconds = float(step.params.get("seconds", 0))
-                result["seconds"] = seconds
-                browser.wait(seconds)
+                until = step.params.get("until")
+                if until:
+                    timeout = step.timeout if step.timeout is not None else DEFAULT_WAIT_TIMEOUT
+                    result["until"] = dict(until)
+                    result["waited_ms"] = int(_wait_until(browser, until, timeout, self.clock) * 1000)
+                else:
+                    seconds = float(step.params.get("seconds", 0))
+                    result["seconds"] = seconds
+                    browser.wait(seconds)
             elif step.action == "refresh":
                 browser.refresh()
             elif step.action == "click":
@@ -313,6 +351,18 @@ class CaseRunner:
             return outcome("failed", error=f"{type(error).__name__}: {error}", usage_calls=calls, usage_cost=cost)
         return outcome("passed", usage_calls=calls, usage_cost=cost)
 
+    def _run_with_retries(self, step: Step, case: TestCase, *, variables: Mapping[str, str]) -> StepOutcome:
+        """Run a step again after a failure, up to its `retries`. A pass on a later attempt is reported as flaky."""
+        attempts = 0
+        while True:
+            attempts += 1
+            outcome = self._perform(step, case, variables=variables)
+            outcome.report["attempts"] = attempts
+            outcome.report["flaky"] = outcome.report["status"] != "failed" and attempts > 1
+            if outcome.report["status"] != "failed" or attempts > step.retries:
+                return outcome
+            self.emit({"type": "step_retry", "case": case.id, "step": step.id, "attempt": attempts + 1, "error": outcome.report["error"]})
+
     def run(self, case: TestCase, *, variables: Mapping[str, str] | None = None, seq_start: int = 0) -> CaseOutcome:
         merged = {**{key: str(value) for key, value in case.variables.items()}, **{key: str(value) for key, value in (variables or {}).items()}}
         # Validate placeholders before touching the browser.
@@ -346,7 +396,7 @@ class CaseRunner:
                 if timed_out(phase):
                     return False
                 seq += 1
-                runner = self._perform(step, case, variables=merged)
+                runner = self._run_with_retries(step, case, variables=merged)
                 runner.report["seq"] = seq
                 total_calls += runner.usage_calls
                 total_cost += runner.usage_cost_usd

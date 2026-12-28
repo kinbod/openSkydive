@@ -100,6 +100,25 @@ Actions: `goto`, `wait`, `refresh`, `click`, `type`, `press`, `scroll`, `select`
 (string or `{equals|contains|regex}`), `visibleText`/`textVisible`, `elementVisible`, `elementValue`,
 `aiVisual`.
 
+A `wait` step either sleeps a fixed `seconds` or, with `until`, polls the browser every 250 ms until every
+condition holds: `url` (a string or `{equals|contains|regex}`), `text` (visible text) and `selector` (an element
+exists). It fails when the step's `timeout` runs out (default 10 s). Any step may set `retries`; a failed step is
+run again up to that many times, each retry emits a `step_retry` event, and the report records `attempts` and
+`flaky: true` when a step only passed on a later attempt.
+
+```yaml
+  - id: wait-dashboard
+    action: wait
+    until:
+      url: { contains: /dashboard }
+      selector: "#stats"
+    timeout: 15
+  - id: open-menu
+    action: click
+    retries: 2
+    target: { role: button, name: Menu }
+```
+
 The engine records only text length for `type` steps (never the typed value), captures a failure screenshot
 when an artifact sink is configured, still runs `teardown` after failures/timeouts, and treats optional-step
 failures as non-fatal.

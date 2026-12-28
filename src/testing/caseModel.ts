@@ -34,7 +34,17 @@ export interface Step {
   name?: string;
   timeout?: number;
   optional?: boolean;
+  /** A wait step ends once every condition holds, instead of sleeping a fixed time. */
+  until?: WaitUntil;
+  /** How many times a failed step is run again; a pass on a later attempt is flaky. */
+  retries?: number;
 }
+
+export type WaitUntil = {
+  url?: string | { contains?: string; equals?: string; regex?: string };
+  text?: string;
+  selector?: string;
+};
 
 export type Check =
   | { kind: "url" | "title"; value: string | { contains?: string; equals?: string; regex?: string } }
@@ -265,6 +275,33 @@ export function checkToYaml(check: Check): Record<string, unknown> {
 const TARGET_ACTIONS: readonly Action[] = ["click", "select", "upload", "download"];
 const REQUIRED_TEXT: Partial<Record<Action, string>> = { goto: "url", type: "text", press: "key", ai: "instruction" };
 
+function waitUntilFromRaw(raw: unknown, path: string): WaitUntil {
+  need(isRecord(raw), "until must be a mapping", path);
+  const until: WaitUntil = {};
+  for (const key of Object.keys(raw)) need(["url", "text", "selector"].includes(key), `unknown field: ${key}`, path);
+  need(Object.keys(raw).length > 0, "until needs at least one of url, text or selector", path);
+  if (raw["url"] !== undefined) {
+    const value = raw["url"];
+    if (isRecord(value)) {
+      const keys = Object.keys(value);
+      need(keys.length === 1 && ["contains", "equals", "regex"].includes(keys[0]!), "url takes one of equals, contains or regex", `${path}.url`);
+      need(typeof value[keys[0]!] === "string", "url condition must be a string", `${path}.url`);
+      until.url = value as NonNullable<WaitUntil["url"]>;
+    } else {
+      need(typeof value === "string", "url must be a string", `${path}.url`);
+      until.url = value;
+    }
+  }
+  for (const key of ["text", "selector"] as const) {
+    const value = raw[key];
+    if (value !== undefined) {
+      need(typeof value === "string" && value !== "", `${key} must be a non-empty string`, `${path}.${key}`);
+      until[key] = value;
+    }
+  }
+  return until;
+}
+
 function stepFromRaw(raw: unknown, index: number, path: string): Step {
   need(isRecord(raw), "must be a mapping", path);
   const action = raw["action"];
@@ -288,6 +325,14 @@ function stepFromRaw(raw: unknown, index: number, path: string): Step {
     need(typeof raw["optional"] === "boolean", "optional must be true or false", `${path}.optional`);
     step.optional = raw["optional"];
   }
+  if (raw["retries"] !== undefined) {
+    need(typeof raw["retries"] === "number" && Number.isInteger(raw["retries"]) && raw["retries"] >= 0, "retries must be a whole number of 0 or more", `${path}.retries`);
+    step.retries = raw["retries"];
+  }
+  if (raw["until"] !== undefined) {
+    need(step.action === "wait", "until is only for wait steps", `${path}.until`);
+    step.until = waitUntilFromRaw(raw["until"], `${path}.until`);
+  }
   for (const key of ["seconds", "amount"] as const) {
     const value = raw[key];
     if (value !== undefined) {
@@ -304,7 +349,8 @@ function stepFromRaw(raw: unknown, index: number, path: string): Step {
   const required = REQUIRED_TEXT[step.action];
   if (required !== undefined) need(typeof step[required as keyof Step] === "string" && String(step[required as keyof Step]) !== "", `${step.action} needs ${required}`, `${path}.${required}`);
   if (step.action === "assert") need(step.checks.length > 0, "assert needs at least one check", `${path}.checks`);
-  if (step.action === "wait" && step.seconds === undefined) step.seconds = 1;
+  if (step.action === "wait" && step.seconds !== undefined && step.until !== undefined) need(false, "wait uses either until or seconds, not both", `${path}.until`);
+  if (step.action === "wait" && step.seconds === undefined && step.until === undefined) step.seconds = 1;
   if (step.action === "fixture") need(typeof step.name === "string" && step.name !== "", "fixture needs name", `${path}.name`);
   return step;
 }
@@ -320,6 +366,8 @@ export function stepToYaml(step: Step): Record<string, unknown> {
   if (step.amount !== undefined) out["amount"] = step.amount;
   if (step.timeout !== undefined) out["timeout"] = step.timeout;
   if (step.optional) out["optional"] = true;
+  if (step.until !== undefined) out["until"] = step.until;
+  if (step.retries !== undefined) out["retries"] = step.retries;
   return out;
 }
 

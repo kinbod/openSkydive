@@ -11,6 +11,7 @@ import yaml
 ACTIONS = ("goto", "wait", "refresh", "click", "type", "press", "scroll", "select", "upload", "download", "ai", "assert", "fixture")
 LOCATOR_KINDS = ("text", "role", "selector", "visual", "point")
 CHECK_KINDS = ("url", "title", "visibleText", "textVisible", "elementVisible", "elementValue", "aiVisual")
+WAIT_UNTIL_KEYS = ("url", "text", "selector")
 PRIORITIES = ("P0", "P1", "P2", "P3")
 _PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*\}\}")
 
@@ -53,6 +54,27 @@ def _number(raw: Any, path: str, *, minimum: float | None = None, maximum: float
     if maximum is not None:
         _require(value <= maximum, f"must be at most {maximum}", path)
     return value
+
+
+def _wait_until(raw: Any, path: str) -> dict[str, Any]:
+    """A condition for a wait step: the step ends once every listed condition holds."""
+    data = _mapping(raw, path)
+    _known_keys(data, WAIT_UNTIL_KEYS, path)
+    _require(bool(data), f"until needs at least one of {', '.join(WAIT_UNTIL_KEYS)}", path)
+    until: dict[str, Any] = {}
+    if "url" in data:
+        url = data["url"]
+        if isinstance(url, Mapping):
+            _known_keys(url, ("equals", "contains", "regex"), f"{path}.url")
+            _require(len(url) == 1, "url needs exactly one of equals, contains or regex", f"{path}.url")
+            until["url"] = {key: _string(value, f"{path}.url.{key}") for key, value in url.items()}
+        else:
+            until["url"] = _string(url, f"{path}.url")
+    if "text" in data:
+        until["text"] = _string(data["text"], f"{path}.text")
+    if "selector" in data:
+        until["selector"] = _string(data["selector"], f"{path}.selector")
+    return until
 
 
 @dataclass(frozen=True)
@@ -201,6 +223,7 @@ class Step:
     params: Mapping[str, Any] = field(default_factory=dict)
     timeout: float | None = None
     optional: bool = False
+    retries: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"id": self.id, "action": self.action}
@@ -224,6 +247,8 @@ class Step:
             data["timeout"] = self.timeout
         if self.optional:
             data["optional"] = True
+        if self.retries:
+            data["retries"] = self.retries
         return data
 
     @classmethod
@@ -241,6 +266,8 @@ class Step:
             timeout = _number(timeout, f"{path}.timeout", minimum=0)
         optional = data.get("optional", False)
         _require(isinstance(optional, bool), "optional must be true or false", f"{path}.optional")
+        retries = data.get("retries", 0)
+        _require(isinstance(retries, int) and not isinstance(retries, bool) and retries >= 0, "retries must be a whole number of 0 or more", f"{path}.retries")
 
         target = data.get("target")
         locator = locator_from_dict(target, f"{path}.target") if target is not None else None
@@ -262,9 +289,9 @@ class Step:
             _require(isinstance(raw_checks, list), "checks must be a list", f"{path}.checks")
             _require(bool(raw_checks), "checks must not be empty", f"{path}.checks")
             checks = [check_from_dict(item, f"{path}.checks[{at}]") for at, item in enumerate(raw_checks)]
-        base_keys = {"id", "action", "title", "url", "target", "text", "key", "instruction", "checks", "timeout", "optional"}
+        base_keys = {"id", "action", "title", "url", "target", "text", "key", "instruction", "checks", "timeout", "optional", "retries"}
         allowed_params = {
-            "wait": {"seconds", "value"},
+            "wait": {"seconds", "value", "until"},
             "scroll": {"direction", "amount"},
             "select": {"value"},
             "upload": {"path"},
@@ -278,8 +305,12 @@ class Step:
         if action == "goto":
             _require(url is not None, "goto needs url", f"{path}.url")
         elif action == "wait":
-            seconds = params.get("seconds", params.get("value", 0))
-            params["seconds"] = _number(seconds, f"{path}.seconds", minimum=0)
+            if "until" in params:
+                _require("seconds" not in params and "value" not in params, "wait uses either until or seconds, not both", f"{path}.until")
+                params = {"until": _wait_until(params["until"], f"{path}.until")}
+            else:
+                seconds = params.get("seconds", params.get("value", 0))
+                params = {"seconds": _number(seconds, f"{path}.seconds", minimum=0)}
         elif action == "click":
             _require(locator is not None, "click needs target", f"{path}.target")
         elif action == "type":
@@ -320,6 +351,7 @@ class Step:
             params=dict(params),
             timeout=timeout,
             optional=optional,
+            retries=retries,
         )
 
 

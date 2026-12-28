@@ -104,6 +104,43 @@ describe("testing YAML case model", () => {
     expect(parseCaseYaml(serializeCaseYaml(parsed))).toEqual(parsed);
   });
 
+  it("keeps a wait condition and step retries through a YAML round-trip", () => {
+    const parsed = parseCaseYaml(
+      [
+        "id: waits",
+        "name: Waits",
+        "steps:",
+        "  - id: w",
+        "    action: wait",
+        "    until:",
+        "      url: {contains: /dash}",
+        "      text: Ready",
+        "      selector: '#stats'",
+        "    timeout: 5",
+        "  - id: c",
+        "    action: click",
+        "    retries: 2",
+        "    target: {text: Login}",
+      ].join("\n"),
+    );
+    expect(parsed.steps[0]!.until).toEqual({ url: { contains: "/dash" }, text: "Ready", selector: "#stats" });
+    expect(parsed.steps[0]!.seconds).toBeUndefined();
+    expect(parsed.steps[1]!.retries).toBe(2);
+    const yaml = serializeCaseYaml(parsed);
+    expect(yaml).toContain("until:");
+    expect(yaml).toContain("retries: 2");
+    expect(parseCaseYaml(yaml)).toEqual(parsed);
+    for (const [source, message] of [
+      ["id: x\nname: X\nsteps:\n  - id: w\n    action: wait\n    until: {bogus: 1}\n", "until"],
+      ["id: x\nname: X\nsteps:\n  - id: w\n    action: wait\n    until: ready\n", "until"],
+      ["id: x\nname: X\nsteps:\n  - id: w\n    action: wait\n    seconds: 1\n    until: {text: Ready}\n", "until"],
+      ["id: x\nname: X\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: -1\n", "retries"],
+      ["id: x\nname: X\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: many\n", "retries"],
+    ] as const) {
+      expect(() => parseCaseYaml(source), message).toThrow(new RegExp(message));
+    }
+  });
+
   it("parses multi-case documents and lists", () => {
     const caseA = newTestCase("a");
     const caseB = newTestCase("b");
@@ -301,6 +338,8 @@ describe("testing desktop view", () => {
     handler!({ type: "run_started", run_id: "r1", mode: "cases" });
     handler!({ type: "case_started", case: "live", name: "Live case" });
     handler!({ type: "step_started", step: "s1", title: "Click Login" });
+    handler!({ type: "step_finished", step: "s1", status: "failed", error: "could not find target" });
+    handler!({ type: "step_retry", step: "s1", attempt: 2, error: "could not find target" });
     handler!({ type: "step_finished", step: "s1", status: "passed" });
     handler!({ type: "assertion", kind: "visibleText", passed: false, message: "missing" });
     handler!({ type: "finding", severity: "high", title: "Broken badge" });
@@ -309,6 +348,7 @@ describe("testing desktop view", () => {
     expect(log.textContent).toContain("Run started (cases)");
     expect(log.textContent).toContain("Case: Live case");
     expect(log.textContent).toContain("Step: Click Login");
+    expect(log.textContent).toContain("retry #2: could not find target");
     expect(log.textContent).toContain("FAIL visibleText: missing");
     expect(log.textContent).toContain("Finding [high]: Broken badge");
     expect(log.textContent).toContain("Run completed: Done");
