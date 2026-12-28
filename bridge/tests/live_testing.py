@@ -1,0 +1,237 @@
+"""Checks the real browser adapter against a real Chrome window, on a page served from this computer.
+
+  OPENSKYDIVE_LIVE=1 bridge/.venv/Scripts/python.exe -m pytest -q -s tests/live_testing.py
+
+Two groups. The CDP group needs only Chrome and `websockets`: it sends the recorder script and the three locator
+scripts the adapter really sends, to a real page, and checks that a located element comes back with the same selector
+the element list computes -- which is what lets coverage credit a click to a control. The adapter group additionally
+needs the built computer-use driver, because it reads the accessibility tree and sends real input; those checks skip
+with a reason when the driver binary is not there, so a checkout that only ran `scripts/test-env.sh` says so instead
+of reporting a failure it did not earn.
+
+Neither group calls a model or leaves the computer: the page comes from 127.0.0.1. Both open a dedicated Chrome
+window with a throwaway profile, and the adapter group sends real clicks and keys into it.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from openskydive_bridge.testing import page_recorder
+from openskydive_bridge.testing.browser import start_recording, take_recorded_actions
+from openskydive_bridge.testing.computer_use_browser import (
+    BrowserCdp,
+    ComputerUseBrowser,
+    _free_port,
+    find_browser_executable,
+)
+from openskydive_bridge.testing.coverage import ElementCoverage
+from openskydive_bridge.testing.safety import keeps_model_io
+
+LIVE = os.environ.get("OPENSKYDIVE_LIVE") == "1"
+pytestmark = pytest.mark.skipif(not LIVE, reason="opens a real Chrome window: set OPENSKYDIVE_LIVE=1")
+
+LOGIN = """<!doctype html><html><head><title>Sign in</title></head><body>
+<a id="docs" href="/docs">Docs</a>
+<input id="user" type="text" placeholder="User">
+<input id="pass" type="password" placeholder="Password">
+<button id="go">Sign in</button>
+<p>Sign in to continue</p>
+</body></html>
+"""
+DOCS = """<!doctype html><html><head><title>Docs</title></head><body>
+<h1>Documentation</h1><a id="back" href="/login">Back</a>
+</body></html>
+"""
+CONTROLS = {"#docs", "#user", "#pass", "#go"}
+
+
+def _driver_ready() -> bool:
+    """Whether the built native driver is here: the checkout's own environment does not build it."""
+    try:
+        from computer_use_engine.paths import native_driver
+
+        return Path(native_driver()["command"]).exists()
+    except Exception:
+        return False
+
+
+DRIVER = pytest.mark.skipif(not _driver_ready(), reason="the built computer-use driver is not installed here")
+
+
+class _Pages(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - the name the server asks for
+        body = DOCS if self.path.startswith("/docs") else LOGIN
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def log_message(self, *_args):  # silence the request line
+        return
+
+
+@pytest.fixture(scope="module")
+def site():
+    server = HTTPServer(("127.0.0.1", 0), _Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def page(site):
+    executable = find_browser_executable("chrome")
+    if executable is None or not Path(executable).exists():
+        pytest.skip("no Chrome to open")
+    profile = Path(tempfile.mkdtemp(prefix="openskydive-live-"))
+    port = _free_port()
+    process = subprocess.Popen(
+        [
+            str(executable),
+            f"--user-data-dir={profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-features=Translate,TranslateUI,CalculateNativeWinOcclusion",
+            "--lang=en-US",
+            "--window-size=1100,800",
+            "--window-position=40,40",
+            f"--remote-debugging-port={port}",
+            f"--app={site}/login",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    client = BrowserCdp(port, timeout=4.0)
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        try:
+            if client.connect():
+                break
+        except Exception:
+            pass
+        time.sleep(0.5)
+    else:
+        process.kill()
+        pytest.skip(f"Chrome answered no debugging port on {port}")
+    yield client
+    client.close()
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+    shutil.rmtree(profile, ignore_errors=True)
+
+
+def listed(cdp) -> list[dict]:
+    cdp.evaluate(page_recorder.INSTALL)
+    return page_recorder.parse_elements(cdp.evaluate(page_recorder.LIST))
+
+
+def test_the_element_list_names_the_controls_of_a_real_page(page):
+    items = listed(page)
+    selectors = {item.get("selector") for item in items}
+    assert CONTROLS <= selectors, f"the real page listed {selectors}"
+    by_id = {item["selector"]: item for item in items}
+    assert by_id["#docs"]["role"] == "link" and by_id["#docs"]["name"] == "Docs"
+    assert by_id["#go"]["role"] == "button"
+    assert by_id["#pass"]["role"] in ("textbox", "password"), by_id["#pass"]
+
+
+def test_a_located_element_comes_back_with_the_lists_selector(page):
+    """Coverage credits a click by this selector, so the locator and the list must agree without a person fixing it."""
+    for expression, want in (
+        (page.text_target("Docs", False, 0), "#docs"),
+        (page.selector_target("#user"), "#user"),
+        (page.role_target("button", "Sign in", 0), "#go"),
+    ):
+        assert expression is not None, want
+        assert expression.get("recSelector") == want, f"{want} came back as {expression.get('recSelector')}"
+
+
+def test_the_recorder_notes_the_page_an_action_happened_on(page):
+    page.evaluate(page_recorder.INSTALL)
+    page.evaluate("document.querySelector('#docs').click()")
+    time.sleep(0.6)
+    actions = page_recorder.parse(page.evaluate(page_recorder.TAKE))
+    clicked = [item for item in actions if item.get("kind") == "click"]
+    assert clicked, f"the page recorded nothing: {actions}"
+    assert clicked[0].get("url", "").endswith("/login"), clicked[0]
+
+
+@pytest.fixture(scope="module")
+def browser(site):
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh", width=1100, height=800)
+    adapter.start()
+    adapter.goto(f"{site}/login")
+    yield adapter
+    adapter.close()
+
+
+@DRIVER
+def test_the_tree_marks_the_password_field(browser):
+    """The password-page rule reads the driver's own mark, so it holds whatever language the page is in."""
+    observation = browser.observe()
+    assert observation.text.count("Protected: true") >= 1, "the real tree shows no mark for a password input"
+    assert keeps_model_io(observation) is False
+
+
+@DRIVER
+def test_a_real_click_and_typing_are_recorded_on_their_page(browser, site):
+    start_recording(browser)
+    browser.click(browser.find_text("Docs"))
+    browser.wait(1.0)
+    actions = take_recorded_actions(browser)
+    clicked = [item for item in actions if item.get("kind") == "click"]
+    assert clicked, f"the page recorded nothing: {actions}"
+    # The action is credited to the page it happened on, not to the one the click navigated to.
+    assert clicked[0].get("url", "").endswith("/login"), clicked[0]
+    assert browser.state().url.endswith("/docs")
+
+    browser.click(browser.find_selector("#back"))
+    browser.wait(1.0)
+    start_recording(browser)
+    field = browser.find_selector("#user")
+    browser.click(field)
+    browser.type_text("hello")
+    browser.wait(0.5)
+    typed = [item for item in take_recorded_actions(browser) if item.get("kind") == "type"]
+    assert typed, "typing reached no field"
+    assert browser.read_value(field) == "hello"
+
+
+@DRIVER
+def test_coverage_names_the_controls_a_page_showed_and_never_touched(browser, site):
+    browser.goto(f"{site}/login")
+    coverage = ElementCoverage()
+    coverage.snapshot(browser, browser.state().url)
+    found = coverage.report()[0]
+    assert found["seen"] >= 4 and found["operated"] == 0, found
+    assert CONTROLS <= {item["selector"] for item in found["missing"]}, found
+    coverage.operated(browser.state().url, "#docs")
+    after = coverage.report()[0]
+    assert after["operated"] == 1 and "#docs" not in {item["selector"] for item in after["missing"]}, after
+
+
+@DRIVER
+def test_a_visual_target_says_it_was_never_looked_for(browser):
+    with pytest.raises(RuntimeError, match="no visual locator"):
+        browser.find_visual("the blue sign in button")
+
+
+@DRIVER
+def test_the_page_state_and_a_window_image_arrive(browser):
+    observation = browser.observe()
+    assert observation.title == "Sign in" and "Sign in to continue" in observation.text
+    assert observation.url.endswith("/login")
+    assert observation.screenshot[:4] == b"\x89PNG", "the driver returned no window image"

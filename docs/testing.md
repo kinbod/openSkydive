@@ -25,7 +25,7 @@ can be imported/exported. The backend stores reports and evidence (PostgreSQL + 
 | Evidence store, report builder, local queue, idempotent uploader | `bridge/openskydive_bridge/testing/report.py`, CLI `python -m openskydive_bridge.testing` | Implemented and tested |
 | Minimal backend (FastAPI + PostgreSQL + S3/MinIO) | `backend/` | Implemented and tested (SQLite/local storage in tests) |
 | Desktop testing window: case editor (form/YAML), session setup, report/finding review, live run result | `src/testing/testingView.ts`, tray item, `open_testing` window command | Implemented and tested |
-| Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py` | Implemented; verified on Windows with real Chrome 159 and Edge + the computer-use driver (goto, text/role/selector locators, real click/type/select, CDP file upload, console/network capture, screenshots, cleanup) |
+| Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py`, `bridge/tests/live_testing.py` | Implemented. The CDP path (element list, the selector a locator returns, the page recorder) is checked against a real Chrome by `live_testing.py`. The accessibility-tree and real-input path was verified by hand on Windows with Chrome and Edge, and needs the built driver (`scripts/setup-agent.ps1`) to check again |
 | AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py` | Implemented and tested with fake agent / mocked HTTP |
 | Session runner + Tauri commands (`start_testing_session`, `upload_testing_reports`) | `bridge/openskydive_bridge/testing/runner.py`, `src-tauri/src/app.rs`, `src/main.ts` | Wired end-to-end: UI → Rust → bridge runner → local queue → backend upload |
 | Checks across that boundary: the desktop's command line, request file and report, and the window on a test X server | `src-tauri/tests/testing_bridge.rs`, `qa/linux-smoke/testing_window.py` | Implemented and run in CI (`core`, `core-windows`, `ui-linux-smoke`) |
@@ -268,4 +268,9 @@ xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- sh -c \
 
 # Desktop view tests
 npx tsc --noEmit && npx vitest run tests/testing.test.ts
+
+# The real browser adapter, against a real Chrome and a page from 127.0.0.1. No model, no key, no network.
+# The CDP checks need only Chrome; the rest also need the built computer-use driver (scripts/setup-agent.ps1)
+# and skip with a reason without it. Not in CI: it opens a real window and sends real input.
+OPENSKYDIVE_LIVE=1 bridge/.venv/Scripts/python.exe -m pytest -q -s tests/live_testing.py
 ```
