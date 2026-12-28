@@ -194,7 +194,7 @@ assertion in the report says whether it was judged from the `screenshot` or from
 
 Run reports contain the fields accepted by `PUT /api/v1/runs/{run_id}`: `mode` (`cases`/`explore`/`mixed`),
 `status`, `target`, `started_at`/`ended_at`, `usage`, `coverage` (pages visited), `element_coverage` (controls
-shown and operated per page), `cases`, `steps` (with nested `assertions`),
+shown and operated per page; the backend stores it and returns it in the run detail), `cases`, `steps` (with nested `assertions`),
 `findings` and `artifacts`. See [backend/README.md](../backend/README.md) for the API, environment variables
 and Docker Compose setup (PostgreSQL + MinIO). Upload is idempotent: artifacts are PUT by id with metadata
 headers, then the full report is PUT. The local queue (`ReportQueue`) keeps reports and artifacts until

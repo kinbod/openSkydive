@@ -30,6 +30,9 @@ def test_put_run_stores_cases_steps_assertions_and_findings(client, auth):
     detail = client.get("/api/v1/runs/run-1", headers=auth).json()
     assert detail["target"]["url"] == "https://staging.example.test"
     assert detail["usage"]["calls"] == 12
+    # Per-page control coverage is kept with the run and shown in the detail, not in the listing.
+    assert detail["element_coverage"] == sample_report()["element_coverage"]
+    assert "element_coverage" not in listing["runs"][0]
     assert detail["cases"][0]["case_key"] == "login-happy"
     assert detail["steps"][0]["locator"] == {"type": "text", "value": "Login"}
     assert detail["steps"][0]["assertions"][0]["passed"] is True

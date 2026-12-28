@@ -97,6 +97,7 @@ class RunReport(BaseModel):
     summary: str = ""
     usage: dict[str, Any] = Field(default_factory=dict)
     coverage: list[Any] = Field(default_factory=list)
+    element_coverage: list[Any] = Field(default_factory=list)
     cases: list[CaseReport] = Field(default_factory=list)
     steps: list[StepReport] = Field(default_factory=list)
     findings: list[FindingReport] = Field(default_factory=list)

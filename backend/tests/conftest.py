@@ -75,6 +75,9 @@ def sample_report(**overrides):
         "summary": "Found one issue",
         "usage": {"calls": 12, "tokens": 3456, "cost_usd": 0.12},
         "coverage": ["/", "/cart"],
+        "element_coverage": [
+            {"url": "https://staging.example.test/", "seen": 3, "operated": 1, "missing": [{"selector": "#docs", "tag": "a", "role": "link", "name": "Docs"}]}
+        ],
         "cases": [{"case_key": "login-happy", "name": "Login", "status": "passed", "duration_ms": 1200}],
         "steps": [
             {

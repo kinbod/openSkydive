@@ -44,18 +44,27 @@ Environment variables:
 | `OPENSKYDIVE_BACKEND_BOOTSTRAP_TOKEN` | unset | Creates the default project/token when set |
 | `OPENSKYDIVE_BACKEND_BOOTSTRAP_PROJECT` | `default` | Project id for the bootstrap token |
 
+Tables are created with `create_all` on start; there are no migrations. A database made before a column was
+added needs the column by hand, for example for `runs.element_coverage`:
+
+```sql
+ALTER TABLE runs ADD COLUMN element_coverage JSON NOT NULL DEFAULT '[]';
+```
+
 ## API
 
 All `/api/v1/runs*` endpoints require `Authorization: Bearer <project token>`.
 
 - `GET /api/v1/health`
 - `PUT /api/v1/runs/{run_id}` — idempotently store/replace a full run report JSON
-  (`mode`: `cases` | `explore` | `mixed`; nested `cases`, `steps` with `assertions`, `findings`, `artifacts`).
+  (`mode`: `cases` | `explore` | `mixed`; nested `cases`, `steps` with `assertions`, `findings`, `artifacts`;
+  `coverage` (pages visited) and `element_coverage` (per page: controls shown, operated and never touched)).
 - `PUT /api/v1/runs/{run_id}/artifacts/{artifact_id}` — upload raw artifact bytes; headers
   `Content-Type`, `X-Artifact-Kind`, `X-Artifact-Filename`, optional `X-Artifact-Sha256`,
   `X-Step-Key`, `X-Finding-Key`. Uploading the same artifact again is safe.
 - `GET /api/v1/runs` — list runs for the token's project (`limit`, `offset`, `mode`, optional status filter).
-- `GET /api/v1/runs/{run_id}` — full run detail with cases, steps/assertions, findings and artifact URLs.
+- `GET /api/v1/runs/{run_id}` — full run detail with cases, steps/assertions, findings, `element_coverage`
+  and artifact URLs.
 - `GET /api/v1/runs/{run_id}/artifacts/{artifact_id}` — download an uploaded artifact.
 - `GET /` — small token-based page to list runs and inspect their JSON.
 

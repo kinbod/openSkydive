@@ -44,6 +44,7 @@ class Run(Base):
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     usage: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     coverage: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    element_coverage: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
 

@@ -310,6 +310,7 @@ def create_app(
         run.summary = report.summary
         run.usage = report.usage
         run.coverage = report.coverage
+        run.element_coverage = report.element_coverage
         run.uploaded_at = datetime.now(timezone.utc)
         try:
             _replace_children(session, run, report)
@@ -434,6 +435,7 @@ def create_app(
         detail = _run_summary(run, len(findings), len(cases))
         detail.update(
             {
+                "element_coverage": run.element_coverage,
                 "cases": [
                     {
                         "case_key": case.case_key,
