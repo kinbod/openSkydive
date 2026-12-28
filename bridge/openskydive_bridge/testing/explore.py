@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -10,6 +11,15 @@ from urllib.parse import urlsplit
 
 from .browser import AiActor, ArtifactSink, BrowserApp, Observation
 from .safety import SessionPolicy
+
+# The same instruction leaving the page unchanged this many times in a row is a loop: the brain is stuck.
+LOOP_REPEATS = 3
+
+
+def _step_signature(instruction: str, observation: Observation) -> tuple[str, str, str]:
+    """What makes two steps 'the same': the instruction (case and spacing aside), the URL and the visible text."""
+    normalized = " ".join(instruction.lower().split())
+    return normalized, observation.url, hashlib.sha1(observation.text.encode("utf-8", "replace")).hexdigest()
 
 
 def _iso_now() -> str:
@@ -131,6 +141,8 @@ class ExplorationContext:
     steps_taken: int
     model_calls: int
     cost_usd: float
+    """A note from the explorer to the brain, e.g. that it is repeating itself; empty most of the time."""
+    hint: str = ""
 
 
 class Brain(Protocol):
@@ -296,6 +308,9 @@ class Explorer:
             record_coverage(observation)
             observe_anomalies(observation, repro=[])
             steps_taken = 0
+            last_signature: tuple[str, str, str] | None = None
+            repeats = 0
+            hint = ""
             while True:
                 if self.clock() - start > budget.max_seconds:
                     stop_reason, summary = "max_seconds", f"Stopped at the time budget ({budget.max_seconds:g}s)"
@@ -329,6 +344,7 @@ class Explorer:
                     steps_taken=steps_taken,
                     model_calls=model_calls,
                     cost_usd=cost_usd,
+                    hint=hint,
                 )
                 decision = self.brain.decide(context)
                 model_calls += decision.model_calls
@@ -437,6 +453,21 @@ class Explorer:
                     )
                     break
                 observe_anomalies(observation, repro=[str(item.get("title", "")) for item in steps])
+                # Loop detection: the same instruction that leaves the page unchanged is a stuck brain, not progress.
+                signature = _step_signature(decision.instruction, observation)
+                repeats = repeats + 1 if signature == last_signature else 1
+                last_signature = signature
+                if repeats >= LOOP_REPEATS:
+                    status, stop_reason = "completed", "loop"
+                    summary = f"Stopped: '{title}' was repeated {repeats} times without the page changing"
+                    self.emit({"type": "explore_loop", "instruction": decision.instruction, "repeats": repeats})
+                    break
+                hint = (
+                    f"You have already done '{title}' {repeats} times and the page did not change. "
+                    "Choose a different action, report a finding, or finish."
+                    if repeats == 2
+                    else ""
+                )
             if not summary:
                 summary = "Exploration ended"
         except Exception as exc:

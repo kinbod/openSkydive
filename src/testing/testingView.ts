@@ -107,6 +107,10 @@ export function describeTestingEvent(event: Record<string, unknown>): string {
       return `Exploring: ${text("goal") || text("charter")}`;
     case "brain_decision":
       return `Brain: ${text("kind")}`;
+    case "explore_loop": {
+      const repeats = typeof event["repeats"] === "number" ? String(event["repeats"]) : text("repeats");
+      return `Loop: ${text("instruction")} ×${repeats}`;
+    }
     case "finding":
       return `Finding [${text("severity") || "medium"}]: ${text("title")}`;
     case "explore_finished":

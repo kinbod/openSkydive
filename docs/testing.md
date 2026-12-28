@@ -155,7 +155,10 @@ so a learned target never bypasses the risky-action policy.
 - runs `act` through the `AiActor` and observes again;
 - stops if the browser navigates outside the allowed origin and records a safety finding;
 - records new console errors, failed network requests and AI findings as `suspected` findings with screenshots;
-- tracks visited URLs as coverage and enforces all budgets.
+- tracks visited URLs as coverage and enforces all budgets;
+- notices when the brain repeats itself: the same instruction that leaves the URL and visible text unchanged twice
+  in a row gets a note in the next prompt to change course, and the third time ends the run (`stop_reason: loop`,
+  `explore_loop` event) instead of spending the remaining budget.
 
 Page text is passed to the brain as observation data, not instructions. Safety checks belong in the bridge
 and adapter; an exploratory agent cannot bypass them by reading page content.

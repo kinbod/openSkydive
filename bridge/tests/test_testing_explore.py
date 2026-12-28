@@ -187,6 +187,51 @@ def test_exploration_records_steps_console_and_network_findings_with_evidence(tm
     assert "settings" in brain.contexts[1].observation.text
 
 
+def test_exploration_nudges_then_stops_when_the_brain_repeats_the_same_action():
+    browser = ExploreBrowser()
+    actor = ScriptedActor(browser)  # no moves: whatever the brain does, the page stays the same
+    brain = ScriptedBrain([BrainDecision.act("click the login button", title="Click login")] * 6)
+    events: list[dict] = []
+    explorer = Explorer(browser, actor, brain, events=events.append, clock=lambda: 0.0)
+
+    result = explorer.run(charter())
+
+    assert result.status == "completed"
+    assert result.stop_reason == "loop"
+    assert len(result.steps) == 3
+    # The second identical step went out without a hint; the third decision was told to change course.
+    assert brain.contexts[1].hint == ""
+    assert "already done" in brain.contexts[2].hint
+    assert [event for event in events if event["type"] == "explore_loop"] == [
+        {"type": "explore_loop", "instruction": "click the login button", "repeats": 3}
+    ]
+    assert "repeated" in result.summary
+
+
+def test_exploration_does_not_treat_a_repeated_action_that_changes_the_page_as_a_loop():
+    class ListingActor(ScriptedActor):
+        """Every action adds a row to the page: same instruction, new content each time."""
+
+        def act(self, instruction, observation, *, context=()):
+            self.seen.append(instruction)
+            page = self.browser.pages[self.browser.current]
+            page["text"] = page.get("text", "") + f" row {len(self.seen)}"
+            return ActorResult(ok=True, note="acted", model_calls=0, cost_usd=0.0)
+
+    browser = ExploreBrowser()
+    actor = ListingActor(browser)
+    brain = ScriptedBrain([BrainDecision.act("click next", title="Next")] * 6)
+    events: list[dict] = []
+    explorer = Explorer(browser, actor, brain, events=events.append, clock=lambda: 0.0)
+
+    result = explorer.run(charter())
+
+    assert result.stop_reason == "max_steps"
+    assert len(result.steps) == 5
+    assert all(context.hint == "" for context in brain.contexts)
+    assert not any(event["type"] == "explore_loop" for event in events)
+
+
 def test_exploration_budget_stops_and_never_issues_more_actions():
     browser = ExploreBrowser()
     actor = ScriptedActor(browser, calls=1)

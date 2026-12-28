@@ -343,6 +343,7 @@ describe("testing desktop view", () => {
     handler!({ type: "step_finished", step: "s1", status: "passed" });
     handler!({ type: "assertion", kind: "visibleText", passed: false, message: "missing" });
     handler!({ type: "finding", severity: "high", title: "Broken badge" });
+    handler!({ type: "explore_loop", instruction: "click the login button", repeats: 3 });
     handler!({ type: "run_finished", status: "completed", summary: "Done" });
     const log = root.querySelector(".testing-log")!;
     expect(log.textContent).toContain("Run started (cases)");
@@ -351,6 +352,7 @@ describe("testing desktop view", () => {
     expect(log.textContent).toContain("retry #2: could not find target");
     expect(log.textContent).toContain("FAIL visibleText: missing");
     expect(log.textContent).toContain("Finding [high]: Broken badge");
+    expect(log.textContent).toContain("Loop: click the login button ×3");
     expect(log.textContent).toContain("Run completed: Done");
     expect(root.querySelector(".testing-status")?.textContent).toBe("Click Login");
   });

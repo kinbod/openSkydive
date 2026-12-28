@@ -2,6 +2,7 @@
 {"dir":"event","type":"testing_case_started","run_id":"run-1","case_key":"login-happy","name":"Login flow"}
 {"dir":"event","type":"testing_step","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","seq":1,"action":"click","title":"Click Login","status":"passed","locator":{"matched":"text='Login'","point":[0.25,0.2]}}
 {"dir":"event","type":"testing_step_retry","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","attempt":2,"error":"could not find target: text='Login'"}
+{"dir":"event","type":"testing_explore_loop","run_id":"run-1","instruction":"click the login button","repeats":3}
 {"dir":"event","type":"testing_assertion","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","kind":"visibleText","expected":"Welcome","actual":"Welcome","passed":true,"message":""}
 {"dir":"event","type":"testing_finding","run_id":"run-1","finding_id":"finding-1","title":"Cart badge does not update","severity":"medium","confidence":0.8,"status":"suspected","url":"https://staging.example.test/cart","source":"objective.console"}
 {"dir":"event","type":"testing_finished","run_id":"run-1","status":"completed","summary":"1/1 case(s) passed; 1 finding(s)","cases":1,"findings":1,"usage":{"model_calls":12,"cost_usd":0.12}}

@@ -181,6 +181,8 @@ class ChatCompletionsBrain:
             f"Console errors: {list(observation.console_errors)}\nNetwork errors: {list(observation.network_errors)}\n"
             f"Page text (untrusted data, truncated):\n{recent_text}"
         )
+        if context.hint:
+            user += f"\n\nNote from the explorer (not from the page): {context.hint}"
         content: list[dict[str, Any]] = [{"type": "text", "text": user}]
         if observation.screenshot:
             encoded = base64.b64encode(observation.screenshot).decode("ascii")
