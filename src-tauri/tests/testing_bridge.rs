@@ -1,6 +1,8 @@
-//! The testing window's real command line, request file and report, against the bridge of this checkout.
-//! No browser, no model and no key: what is proven is that the desktop and the bridge still agree, which is what
-//! a rename on either side breaks and no mocked test on one side notices.
+//! The testing window's real command line, request file and report, against the bridge of this checkout: what is
+//! proven is that the desktop and the bridge still agree, which is what a rename on either side breaks and no
+//! mocked test on one side notices. No model and no key. On a machine that has the built computer-use driver this
+//! opens a real browser and lets it fail to reach a host that does not exist; without the driver it fails earlier.
+//! Either way the checks are on what the desktop parses, so it answers the same in both.
 //!
 //!   OPENSKYDIVE_TEST_PYTHON=bridge/.venv/bin/python cargo test --test testing_bridge -- --ignored
 
@@ -58,7 +60,7 @@ fn the_session_command_line_the_desktop_builds_reaches_the_real_runner() {
 
 #[test]
 #[ignore = "requires the bridge packages in OPENSKYDIVE_TEST_PYTHON"]
-fn the_case_the_editor_writes_is_understood_and_a_run_that_cannot_start_says_so_the_way_the_desktop_reads() {
+fn the_case_the_editor_writes_is_understood_and_the_answer_is_the_shape_the_desktop_reads() {
     let dir = tempfile::tempdir().unwrap();
     let request = dir.path().join("request.json");
     let queue = dir.path().join("queue");
@@ -98,12 +100,14 @@ fn the_case_the_editor_writes_is_understood_and_a_run_that_cannot_start_says_so_
     let invocation = Invocation::testing_runner(&bridge(), &request, &queue, cfg!(windows));
     let (code, stdout) = run(&invocation.args, &invocation.cwd);
     let said = answer(&stdout);
+    // `app.test` resolves nowhere, so the run ends failed whether or not this machine can open a browser: what is
+    // checked is that the answer the desktop parses has the shape it reads, not which step got there first.
     assert_eq!(code, 1, "{stdout}");
-    // The keys the testing window reads out of the runner's last line.
-    for field in ["ok", "error", "summary"] {
+    for field in ["ok", "status", "summary", "report", "report_path", "run_id"] {
         assert!(said.get(field).is_some(), "the answer has no {field}: {said}");
     }
-    assert_eq!(said["ok"].as_bool(), Some(false));
+    assert_eq!(said["ok"].as_bool(), Some(true), "the session ran, so it is not an error: {said}");
+    assert_eq!(said["status"].as_str(), Some("failed"), "{said}");
     // The case was understood: the complaint is about the browser or the page, never about the file's shape.
     let text = format!("{said}");
     for wrong in ["unknown field", "needs target", "only allowed", "unknown action", "valid test case", "BOM"] {

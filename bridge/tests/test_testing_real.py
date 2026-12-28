@@ -680,6 +680,29 @@ def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
     assert blind.point(0.5, 0.5).selector is None
 
 
+def test_a_refused_address_says_so_instead_of_blaming_the_keyboard():
+    class RefusingCdp(BrowserCdp):
+        def _send(self, method, params):
+            if method == "Page.navigate":
+                return {"frameId": "1", "errorText": "net::ERR_NAME_NOT_RESOLVED"}
+            return {}
+
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=lambda: computer, launcher=lambda command: FakeProcess(),
+    )
+    adapter.start()
+    adapter._cdp = RefusingCdp(0)
+    try:
+        with pytest.raises(RuntimeError, match="ERR_NAME_NOT_RESOLVED"):
+            adapter.goto("https://nowhere.test/")
+        # Falling back to the address bar hides the reason behind a keyboard complaint about the error page.
+        assert not [call for call in computer._app.calls if call[0] == "press_key"], computer._app.calls
+    finally:
+        adapter.close()
+
+
 def test_every_key_names_the_window_it_is_sent_to():
     # The driver sends a key to the window an observation delivered. An app-wide press is refused with "this App has
     # no delivered input context" before any click, and a `press` or `refresh` step is often the first input a

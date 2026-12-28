@@ -379,18 +379,21 @@ class BrowserCdp:
         }))
         return self._center_of(expression, {"role": role, "name": name or "", "nth": nth})
 
-    def navigate(self, url: str) -> bool:
+    def navigate(self, url: str) -> str | None:
+        """None when the browser took the address, Chrome's own reason when it refused, "" when it did not answer."""
         self._send("Page.enable", {})
         result = self._send("Page.navigate", {"url": url})
-        if not isinstance(result, dict) or result.get("errorText"):
-            return False
+        if not isinstance(result, dict):
+            return ""
+        if result.get("errorText"):
+            return str(result["errorText"])
         deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
             time.sleep(0.2)
             current = self.evaluate("document.readyState === 'complete' ? location.href : ''")
             if isinstance(current, str) and current and not current.startswith("about:"):
-                return True
-        return True
+                return None
+        return None
 
     def set_file_input(self, selector: str, path: str) -> bool:
         document = self._send("DOM.getDocument", {})
@@ -917,17 +920,20 @@ class ComputerUseBrowser:
 
     def goto(self, url: str) -> None:
         if self._cdp is not None:
-            navigated = False
             try:
-                navigated = self._cdp.navigate(url)
+                refused = self._cdp.navigate(url)
             except Exception:
-                navigated = False
-            if navigated:
+                refused = ""
+            if refused is None:
                 self._url = url
                 time.sleep(0.3)
                 self._refresh()
                 self._activate()
                 return
+            if refused:
+                # Chrome said no. Typing the same address into the bar would fail the same way and report a
+                # keyboard problem on the error page instead of the address that was refused.
+                raise RuntimeError(f"the browser refused {url}: {refused}")
         app = self._require_app()
         with self._quiet():
             app.press_key(self._address_key(), window=0)
