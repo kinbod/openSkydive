@@ -240,7 +240,7 @@ function locatorEditor(
       wrap.append(field(t.locatorSelector, input(locator.value, (value) => update({ value }))));
       break;
     case "visual":
-      wrap.append(field(t.locatorVisual, input(locator.value, (value) => update({ value }))));
+      wrap.append(field(t.locatorVisual, input(locator.value, (value) => update({ value }))), el("p", {}, [t.visualNeedsModel]));
       break;
     case "point":
       wrap.append(

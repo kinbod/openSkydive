@@ -664,6 +664,18 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         adapter.close()
 
 
+def test_a_visual_locator_without_a_visual_model_names_the_missing_piece():
+    adapter = ComputerUseBrowser(
+        browser="chrome",
+        profile="fresh",
+        computer_factory=lambda: FakeComputer(),
+        launcher=lambda command: FakeProcess(),
+    )
+    # Returning "nothing found" would send a person to look at the page for a button that was never looked for.
+    with pytest.raises(RuntimeError, match="no visual locator"):
+        adapter.find_visual("the blue sign in button")
+
+
 def test_real_browser_adapter_carries_the_recorder_selector_on_located_elements():
     class LocatingCdp(BrowserCdp):
         """The real locator scripts, answered without a browser."""

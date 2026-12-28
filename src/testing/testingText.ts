@@ -28,6 +28,7 @@ export interface TestingText {
   locatorRole: string;
   locatorSelector: string;
   locatorVisual: string;
+  visualNeedsModel: string;
   locatorPoint: string;
   roleName: string;
   pointX: string;
@@ -121,6 +122,7 @@ const EN: TestingText = {
   locatorRole: "Role + name",
   locatorSelector: "CSS selector",
   locatorVisual: "Visual description",
+  visualNeedsModel: "A visual target needs the local locate model, which the testing runner does not use yet: add a fallback locator.",
   locatorPoint: "Point (x, y in 0..1)",
   roleName: "Accessible name",
   pointX: "X",
@@ -215,6 +217,7 @@ const ZH: TestingText = {
   locatorRole: "角色 + 名称",
   locatorSelector: "CSS 选择器",
   locatorVisual: "视觉描述",
+  visualNeedsModel: "视觉定位需要本地 locate 模型，测试运行器尚未使用它：请添加回退定位器。",
   locatorPoint: "坐标（0..1）",
   roleName: "可访问名称",
   pointX: "X",

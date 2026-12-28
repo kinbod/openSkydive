@@ -395,6 +395,23 @@ def test_locator_fallback_and_failure_trace(tmp_path):
     assert store.manifest() == []
 
 
+def test_a_visual_target_the_runner_cannot_see_says_so_and_still_tries_its_fallback():
+    class VisualBlind(FakeBrowser):
+        def find_visual(self, description):
+            raise RuntimeError("no visual locator is configured for this runner")
+
+    case = load_case(
+        "id: v\nname: V\nsteps:\n  - id: c\n    action: click\n    target:\n      visual: the blue sign in button\n"
+        "      fallback:\n        - text: Login\n"
+    )
+    outcome = CaseRunner(VisualBlind()).run(case)
+    assert outcome.report["status"] == "passed"
+    attempts = outcome.steps[0]["result"]["locator"]["attempts"]
+    # Without the reason, the report would only say the button was not found, and a person would look at the page.
+    assert attempts[0]["matched"] is False and "no visual locator" in attempts[0]["error"]
+    assert attempts[1]["matched"] is True
+
+
 def test_locator_failure_records_attempts_and_runs_teardown(tmp_path):
     browser = FakeBrowser()
     store = LocalArtifactStore(tmp_path, "run-1")

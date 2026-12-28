@@ -869,7 +869,8 @@ class ComputerUseBrowser:
 
     def find_visual(self, description: str) -> ElementMatch | None:
         if self._visual_locator is None:
-            return None
+            # Saying "not found" would send a person to look at a page for a button nobody tried to find.
+            raise RuntimeError("no visual locator is configured for this runner: a visual target needs the local locate model")
         observation = self.observe()
         found = self._visual_locator(description, observation.screenshot)
         if found is None:
