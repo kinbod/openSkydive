@@ -368,6 +368,18 @@ jobs:
       - run: python3 qa/demo/selftest_runner.py
       - run: python3 qa/demo/selftest_platform.py
 
+  # The testing backend's own tests (backend/README.md): FastAPI and SQLAlchemy against a SQLite file, so no
+  # PostgreSQL, no S3 and no model. Not in the required set yet.
+  backend:
+    needs: changes
+    if: ${{ !cancelled() && !contains(needs.changes.outputs.skip, '"backend"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --project backend --python 3.12 --extra dev pytest -q backend/tests
+
   # The built app on Linux with no compositor (Xvfb and openbox), in demo mode: the bar's window appears, a task begun
   # through the MCP link shows the edge ring as four 6 px strips that take no click and go away when it ends, and the
   # app writes no panic (qa/linux-smoke/smoke.py). No model, no key. Not in the required set yet.

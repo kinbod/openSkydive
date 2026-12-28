@@ -63,6 +63,7 @@ pass or be skipped before a pull request can merge:
 | `bridge` | `pytest` in `bridge`, in four parts at the same time (`bridge-tests`) | `bridge/.venv/bin/python -m pytest bridge/tests/test_gate.py -q` |
 | `bridge-jiuwen` | The bridge tests' files that need the computer-use driver or openjiuwen, which `bridge` does not have. A file that asks for one with `pytest.importorskip` is run here by itself (`scripts/ci_driver_tests.py`) | `bridge/.venv/bin/python -m pytest bridge/tests/test_jiuwen_agent.py -q` |
 | `demo-replay` | Five recorded jiuwen demos on Linux Xvfb for code changes, with no paid calls | `bridge/.venv/bin/python qa/demo/selftest_cassette.py` ([Linux replay](qa/demo/README.md#replay-on-linux-x11)) |
+| `backend` | The testing backend's tests in `backend`, against a SQLite file ([backend/README.md](backend/README.md)) | `uv run --project backend --extra dev pytest -q backend/tests/test_api.py` |
 | `actionlint` | the workflow files in `.github/workflows` | CI only |
 
 `linux-remote-start` also exercises [takeover, typing interruption, payment consent and Esc Esc](qa/live/README.md#linux-safety-checks)

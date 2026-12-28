@@ -71,5 +71,7 @@ All `/api/v1/runs*` endpoints require `Authorization: Bearer <project token>`.
 ## Tests
 
 ```bash
-uv run --project backend pytest -q backend/tests
+uv run --project backend --extra dev pytest -q backend/tests
 ```
+
+The tests use a SQLite file and a local artifact folder; no PostgreSQL, S3 or model is needed.
