@@ -202,7 +202,9 @@ shown and operated per page; the backend stores it and returns it in the run det
 `findings` and `artifacts`. See [backend/README.md](../backend/README.md) for the API, environment variables
 and Docker Compose setup (PostgreSQL + MinIO). Upload is idempotent: artifacts are PUT by id with metadata
 headers, then the full report is PUT. The local queue (`ReportQueue`) keeps reports and artifacts until
-uploaded and lets the desktop retry offline.
+uploaded and lets the desktop retry offline. Every attempt leaves a report, including one whose browser window never
+came up: it is stored as `failed` with no steps, so a run that could not start is visible in the report list instead
+of vanishing with only a message in the window.
 
 ## Safety and privacy
 

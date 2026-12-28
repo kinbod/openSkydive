@@ -549,6 +549,29 @@ def test_chat_completions_brain_judges_with_the_screenshot():
     assert not any(part.get("type") == "image_url" for part in requests[1]["messages"][1]["content"])
 
 
+def test_a_browser_that_never_opens_still_leaves_a_report_to_review(tmp_path):
+    class StuckBrowser(RunnerBrowser):
+        _running = False
+
+        def start(self):
+            raise RuntimeError("browser window 'Google Chrome' did not appear")
+
+    request = {
+        "casesYaml": "id: v\nname: V\nbaseUrl: https://app.test/\nsteps:\n  - id: go\n    action: goto\n    url: https://app.test/\n",
+        "session": {"mode": "cases", "baseUrl": "https://app.test/", "allowedOrigins": "https://app.test", "upload": False},
+    }
+    result = run_session(request, tmp_path, env={}, browser_factory=lambda session: StuckBrowser(),
+                         actor_factory=lambda env: RunnerActor(), brain_factory=lambda env: RunnerBrain())
+    assert result["ok"] is False
+    assert "did not appear" in result["error"]
+    # A run nobody could start is still a run that happened: the report list shows it, as a mid-step failure does.
+    saved = tmp_path / result["run_id"] / "report.json"
+    assert saved.exists(), "a run whose browser never opened left nothing to review"
+    report = json.loads(saved.read_text(encoding="utf-8"))
+    assert report["status"] == "failed" and "did not appear" in report["summary"]
+    assert report["steps"] == [] and report["element_coverage"] == []
+
+
 def test_the_report_names_the_desktop_build_that_ran_it(tmp_path):
     # A report is read beside the version that made it. The runner must not invent one: a hardcoded fallback
     # keeps naming an old build after the desktop has moved on.

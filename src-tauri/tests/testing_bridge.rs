@@ -109,6 +109,14 @@ fn the_case_the_editor_writes_is_understood_and_a_run_that_cannot_start_says_so_
     for wrong in ["unknown field", "needs target", "only allowed", "unknown action", "valid test case", "BOM"] {
         assert!(!text.contains(wrong), "the bridge rejected the editor's case: {text}");
     }
-    // Nothing reached the page, so nothing is queued to review: the window shows the error instead.
-    assert!(!queue.join("smoke-case").join("report.json").exists(), "a run that never started left a report");
+    // Opening the browser counts as part of the run, so the attempt is queued like a mid-step failure, with the
+    // fields the testing window's report view reads.
+    let saved = queue.join("smoke-case").join("report.json");
+    let bytes = std::fs::read(&saved).unwrap_or_else(|error| panic!("{}: {error}", saved.display()));
+    let report: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(report["status"].as_str(), Some("failed"), "{report}");
+    for field in ["run_id", "mode", "target", "started_at", "ended_at", "usage", "coverage", "element_coverage", "cases", "steps", "artifacts"] {
+        assert!(report.get(field).is_some(), "the report has no {field}: {report}");
+    }
+    assert_eq!(report["client_version"].as_str(), Some(""), "the runner invented a desktop version nobody sent");
 }
