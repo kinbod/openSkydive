@@ -61,6 +61,24 @@ def test_cli_upload_requires_token_in_environment(tmp_path, monkeypatch, capsys)
     assert "OPENSKYDIVE_BACKEND_TOKEN" in capsys.readouterr().err
 
 
+def test_the_cli_exits_by_whether_the_run_passed(tmp_path, monkeypatch, capsys):
+    from openskydive_bridge.testing import runner as runner_module
+
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({"casesYaml": "id: a\nname: A\nsteps:\n  - action: goto\n    url: /\n"}), encoding="utf-8")
+    def answers(status):
+        monkeypatch.setattr(runner_module, "run_session", lambda *a, **k: {"ok": True, "run_id": "r", "status": status, "summary": f"x {status}"})
+        return cli_main(["run", "--request", str(request), "--queue", str(tmp_path / "q")])
+
+    # The session ran and every case failed: a script that runs cases must see that, not only a crash.
+    assert answers("failed") == 1
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["status"] == "failed"
+    assert answers("stopped") == 1
+    capsys.readouterr()
+    assert answers("completed") == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["ok"] is True
+
+
 def test_sample_cases_parse():
     # A minimal YAML document through the same parser the CLI and engine use.
     cases = load_cases("id: smoke\nname: Smoke\nsteps:\n  - action: goto\n    url: /\n")

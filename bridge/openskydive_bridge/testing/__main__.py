@@ -69,7 +69,11 @@ def _run(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": False, "error": f"{type(error).__name__}: {error}", "summary": f"{type(error).__name__}: {error}"}), flush=True)
         return 1
     print(json.dumps(result, ensure_ascii=False, default=str), flush=True)
-    return 0 if result.get("ok") else 1
+    if not result.get("ok"):
+        return 1
+    # A run that completed with failing cases is a failing test run. The desktop reads the JSON either way; a
+    # script asking "did the cases pass?" only ever sees this number.
+    return 0 if result.get("status") == "completed" else 1
 
 
 def main(argv: list[str] | None = None) -> int:
