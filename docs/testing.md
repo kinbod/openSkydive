@@ -159,7 +159,9 @@ model call per failed step with a missing target.
 answered (`result.model`: `purpose` `act`/`judge`/`suggest`/`decide`, the prompt text without images, truncated to
 2000 characters, the response truncated to 500, and the model name). The desktop report lists them under **Model I/O**,
 one collapsible entry per call. Use it to tune prompts and estimate cost; the prompts contain page text, so turn it
-off before uploading reports from pages with sensitive data.
+off before uploading reports from pages with sensitive data. A page that shows a password field is left out even with
+the switch on: the call still runs and still counts, only its prompt and answer are not written down, because a
+sign-in page is the text least wanted in a report that may be uploaded.
 
 **Element coverage** is always on: after every step the browser adapter lists the page's interactive elements
 (selector, role and accessible name, through the read-only CDP channel), and the report's `element_coverage` lists
@@ -218,12 +220,14 @@ uploaded and lets the desktop retry offline.
   Typed values are never sent or recorded, only their length.
 - With **Record model I/O in the report** on, the prompts sent to the model (which include page text and element
   names) and the model's answers are written into the local report and are uploaded with it when upload is on.
+  A page that shows a password field is never recorded this way, even with the switch on.
 - Every run lists, per page, the interactive elements the page showed (selector, role and accessible name) in the
   local report's `element_coverage`, uploaded with the rest of the report. Typed values are not included.
 - Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
   Windows, process group on Unix).
-- openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)
-  remain in force for real tasks and must stay in force for the production testing adapter.
+- openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`, and
+  `plan_steps.py` for the password-field check) remain in force for real tasks and must stay in force for the
+  production testing adapter.
 - The backend is an optional, user-configured network destination. Uploaded screenshots/logs can contain
   test data; upload can be disabled or limited to metadata. See [Privacy](privacy.md).
 

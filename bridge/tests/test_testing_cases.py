@@ -941,6 +941,26 @@ def test_model_io_is_recorded_per_step_only_when_the_session_asks_for_it():
     assert [item["purpose"] for item in outcome.steps[0]["result"]["model"]] == ["suggest"]
 
 
+def test_no_model_io_is_kept_for_a_page_that_shows_a_password_field():
+    # A sign-in page's words are the last thing to put in a report that may be uploaded, so the switch does not reach it.
+    pages = {"https://app.test/": {"title": "Login", "text": "3 text field Password, Protected: true", "elements": []}}
+    case = load_case(
+        "id: t\nname: T\nsteps:\n  - id: a\n    action: ai\n    instruction: Sign in\n"
+        "  - id: v\n    action: assert\n    checks:\n      - aiVisual: looks right\n"
+    )
+    outcome = CaseRunner(FakeBrowser(pages=pages), actor=TracingActor(), judge=TracingActor(), record_model_io=True).run(case)
+    assert "model" not in outcome.steps[0]["result"]
+    assert "model" not in outcome.steps[1]["result"]
+    # The calls still ran and still counted; only their words are not kept.
+    assert outcome.steps[0]["status"] == "passed"
+    assert outcome.usage_calls == 2
+
+    # A step whose target went missing on such a page gets no suggestion trace either.
+    outcome = CaseRunner(FakeBrowser(pages=pages), actor=TracingActor(), healer=TracingActor(), record_model_io=True).run(load_case(HEAL_CASE))
+    assert "model" not in outcome.steps[0]["result"]
+    assert outcome.steps[0]["result"]["heal"]["found"] is True
+
+
 COVERAGE_CASE = (
     "id: cov\nname: Cov\nsteps:\n"
     "  - id: go\n    action: goto\n    url: https://app.test/\n"

@@ -10,7 +10,7 @@ from openskydive_bridge.testing.case_model import load_cases
 from openskydive_bridge.testing.explore import BrainDecision, Charter, Explorer
 from openskydive_bridge.testing.report import ReportQueue
 from openskydive_bridge.testing.runner import run_session
-from openskydive_bridge.testing.safety import SessionPolicy, normalize_origins, redactor_for, scrub_event
+from openskydive_bridge.testing.safety import SessionPolicy, keeps_model_io, normalize_origins, redactor_for, scrub_event
 
 
 class PolicyBrowser:
@@ -182,6 +182,12 @@ def test_normalize_origins_and_redactor_scrubs_token():
     event = scrub_event({"type": "finding", "title": "leak super-secret-token-value", "note": "Bearer sk-1234567890abcdef"}, redactor)
     assert "super-secret-token-value" not in json.dumps(event)
     assert "sk-1234567890abcdef" not in json.dumps(event)
+
+
+def test_model_io_is_kept_only_where_the_page_shows_no_password_field():
+    # The driver marks a password field on the element itself, in every UI language.
+    assert keeps_model_io(Observation(url="https://app.test/", text="1 text field Search, Protected: false"))
+    assert not keeps_model_io(Observation(url="https://app.test/login", text="2 text field Password, Protected: true"))
 
 
 def test_runner_scrubs_report_events_and_queue_files(tmp_path):

@@ -13,7 +13,7 @@ from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observatio
 from .case_model import Check, Locator, Step, TestCase, substitute
 from .coverage import ElementCoverage
 from .locators import LocatorError, resolve_target
-from .safety import SessionPolicy
+from .safety import SessionPolicy, keeps_model_io
 
 
 @dataclass
@@ -221,7 +221,7 @@ class CaseRunner:
                     judged = judge.judge(str(check.value), observation)
                     calls += judged.model_calls
                     cost += judged.cost_usd
-                    if judged.trace is not None:
+                    if judged.trace is not None and keeps_model_io(observation):
                         self._traces.append(judged.trace.to_dict())
                     passed = judged.passed
                     actual_out = judged.reason
@@ -394,7 +394,7 @@ class CaseRunner:
                         self.coverage.operated_actions(observation.url, actions)
                     calls += acted.model_calls
                     cost += acted.cost_usd
-                    if acted.trace is not None:
+                    if acted.trace is not None and keeps_model_io(observation):
                         self._traces.append(acted.trace.to_dict())
                     # What the page received during the step is evidence; a passed step also teaches a target to keep.
                     result["ai"] = {
@@ -474,7 +474,7 @@ class CaseRunner:
             "suggested": suggestion.locator,
             "reason": suggestion.reason,
         }
-        if self.record_model_io and suggestion.trace is not None:
+        if self.record_model_io and suggestion.trace is not None and keeps_model_io(observation):
             result.setdefault("model", []).append(suggestion.trace.to_dict())
         outcome.usage_calls += int(suggestion.model_calls)
         outcome.usage_cost_usd = round(outcome.usage_cost_usd + float(suggestion.cost_usd), 6)

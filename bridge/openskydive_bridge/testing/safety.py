@@ -7,7 +7,9 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import urlsplit
 
 from ..gate import risky_element, risky_words
+from ..plan_steps import has_secret_field
 from ..redact import MIN_SECRET_LENGTH, Redactor, scrub_tree
+from .browser import Observation
 from .case_model import Step, TestCase
 
 
@@ -75,6 +77,17 @@ class SessionPolicy:
         if risky_words(instruction or ""):
             return "the requested action looks risky; enable allowRisky to permit it"
         return None
+
+
+def keeps_model_io(observation: Observation) -> bool:
+    """Whether what a model call was shown may be kept in the report.
+
+    A page with a password field holds the words least wanted in a report that can be uploaded, so a session's
+    Record model I/O switch does not reach it: the call still runs and still counts, only its prompt and answer
+    are not written down. The driver marks a password field on the element itself (``Protected: true``), in every
+    interface language, so this does not depend on what the page is titled.
+    """
+    return not has_secret_field(observation.text)
 
 
 def redactor_for(env: Mapping[str, str], extra_secrets: Iterable[str] = ()) -> Redactor:

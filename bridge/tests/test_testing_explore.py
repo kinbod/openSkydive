@@ -274,6 +274,29 @@ def test_exploration_records_model_io_per_step_only_when_asked():
     assert "model" not in run()
 
 
+def test_exploration_keeps_no_model_io_on_a_page_that_shows_a_password_field():
+    class TracingBrain(ScriptedBrain):
+        def decide(self, context):
+            decision = super().decide(context)
+            return BrainDecision(kind=decision.kind, instruction=decision.instruction, title=decision.title, summary=decision.summary, model_calls=1,
+                                 trace=ModelTrace(purpose="decide", prompt="sign in", response=decision.kind, model="test-model"))
+
+    class TracingActor(ScriptedActor):
+        def act(self, instruction, observation, *, context=()):
+            self.seen.append(instruction)
+            return ActorResult(ok=True, note="acted", model_calls=1, trace=ModelTrace(purpose="act", prompt=instruction, response="acted", model="test-model"))
+
+    pages = {"https://app.test/": {"title": "Login", "text": "1 text field Password, Protected: true", "console": (), "network": ()}}
+    browser = ExploreBrowser(pages=pages)
+    actor = TracingActor(browser)
+    brain = TracingBrain([BrainDecision.act("sign in", title="Sign in"), BrainDecision.finish("done")])
+    result = Explorer(browser, actor, brain, record_model_io=True).run(charter())
+    # The brain was asked and the actor ran; only their words are kept out of the report.
+    assert actor.seen == ["sign in"]
+    assert "model" not in result.steps[0]["result"]
+    assert result.usage["model_calls"] >= 2
+
+
 def test_exploration_tracks_element_coverage_and_what_each_step_operated():
     pages = {
         "https://app.test/": {

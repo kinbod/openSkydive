@@ -637,6 +637,8 @@ When enabled, the desktop sends to your backend:
   visited URLs and step titles;
 - configured-case results, assertions, step locators/results and failure messages (typed text is recorded only as
   a length, never the text itself);
+- with **Record model I/O** on, the prompt and answer of each model call in a step, which include page text and
+  element names; a page that shows a password field is never recorded, so its calls reach the backend as counts only;
 - exploratory findings, their expected/actual descriptions, reproduction step titles and confidence/severity;
 - per-page element coverage: how many interactive controls each page showed, how many the run operated, and up to 50
   it never touched, each as a selector, role and accessible name; typed values are not part of it;

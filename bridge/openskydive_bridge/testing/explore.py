@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from .browser import AiActor, ArtifactSink, BrowserApp, ModelTrace, Observation, start_recording, take_recorded_actions
 from .coverage import ElementCoverage
-from .safety import SessionPolicy
+from .safety import SessionPolicy, keeps_model_io
 
 # The same instruction leaving the page unchanged this many times in a row is a loop: the brain is stuck.
 LOOP_REPEATS = 3
@@ -412,7 +412,9 @@ class Explorer:
                 self.emit({"type": "step_started", "step": f"explore-{seq}", "action": "ai", "title": title})
                 acted = None
                 error = ""
-                traces: list[dict[str, Any]] = [decision.trace.to_dict()] if self.record_model_io and decision.trace is not None else []
+                traces: list[dict[str, Any]] = (
+                    [decision.trace.to_dict()] if self.record_model_io and decision.trace is not None and keeps_model_io(observation) else []
+                )
                 actions: list[dict[str, Any]] = []
                 try:
                     if self.coverage is not None:
@@ -424,7 +426,7 @@ class Explorer:
                         self.coverage.operated_actions(observation.url, actions)
                     model_calls += acted.model_calls
                     cost_usd += acted.cost_usd
-                    if self.record_model_io and acted.trace is not None:
+                    if self.record_model_io and acted.trace is not None and keeps_model_io(observation):
                         traces.append(acted.trace.to_dict())
                     if not acted.ok:
                         error = acted.note or "AI action failed"
