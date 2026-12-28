@@ -572,6 +572,54 @@ def test_a_browser_that_never_opens_still_leaves_a_report_to_review(tmp_path):
     assert report["steps"] == [] and report["element_coverage"] == []
 
 
+def test_a_browser_the_caller_handed_in_stays_open_after_the_run(tmp_path):
+    class Borrowed(RunnerBrowser):
+        # The real adapter is a context manager that starts on entry and closes on exit. A browser the caller
+        # already started is borrowed, not owned: the run must not end it.
+        closed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            type(self).closed = True
+
+    browser = Borrowed()
+    browser._running = True
+    request = {
+        "casesYaml": "id: v\nname: V\nbaseUrl: https://app.test/\nsteps:\n  - id: go\n    action: goto\n    url: https://app.test/\n",
+        "session": {"mode": "cases", "baseUrl": "https://app.test/", "allowedOrigins": "https://app.test", "upload": False},
+    }
+    result = run_session(request, tmp_path, env={}, browser_factory=lambda session: browser,
+                         actor_factory=lambda env: RunnerActor(), brain_factory=lambda env: RunnerBrain())
+    assert result["ok"] is True
+    assert browser.closed is False, "the run closed a browser it was only given"
+
+
+def test_a_browser_the_runner_starts_is_closed_by_the_runner(tmp_path):
+    class Fresh(RunnerBrowser):
+        closed = False
+
+        def __init__(self):
+            super().__init__()
+            self._running = False
+
+        def start(self):
+            self._running = True
+
+        def close(self):
+            self.closed = True
+
+    browser = Fresh()
+    request = {
+        "casesYaml": "id: v\nname: V\nbaseUrl: https://app.test/\nsteps:\n  - id: go\n    action: goto\n    url: https://app.test/\n",
+        "session": {"mode": "cases", "baseUrl": "https://app.test/", "allowedOrigins": "https://app.test", "upload": False},
+    }
+    run_session(request, tmp_path, env={}, browser_factory=lambda session: browser,
+                actor_factory=lambda env: RunnerActor(), brain_factory=lambda env: RunnerBrain())
+    assert browser.closed is True, "a browser the run opened should be the run's to close"
+
+
 def test_the_report_names_the_desktop_build_that_ran_it(tmp_path):
     # A report is read beside the version that made it. The runner must not invent one: a hardcoded fallback
     # keeps naming an old build after the desktop has moved on.

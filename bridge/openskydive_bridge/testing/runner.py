@@ -161,13 +161,14 @@ def run_session(
         try:
             coverage = ElementCoverage()
             # Opening the browser belongs to the run: a session whose window never came up is still a session
-            # that happened, and it leaves the same failed report a mid-step failure does.
-            if hasattr(browser, "start") and not getattr(browser, "_running", True):
-                started_browser = browser
-                started_browser.start()
-                stack.callback(started_browser.close)
-            elif hasattr(browser, "__enter__"):
-                browser = stack.enter_context(browser)
+            # that happened, and it leaves the same failed report a mid-step failure does. Whoever opens it closes
+            # it: a browser the caller handed in already running is borrowed and stays open.
+            if not getattr(browser, "_running", False):
+                if hasattr(browser, "start"):
+                    browser.start()
+                    stack.callback(browser.close)
+                elif hasattr(browser, "__enter__"):
+                    browser = stack.enter_context(browser)
             if cases:
                 # With screenshots enabled, a brain that can judge from the image takes aiVisual checks; otherwise the actor's text-only judge does.
                 judge = brain if send_screenshots and brain is not None and callable(getattr(brain, "judge", None)) else None
