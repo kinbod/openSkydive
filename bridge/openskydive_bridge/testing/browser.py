@@ -97,6 +97,11 @@ class BrowserApp(Protocol):
 
     def observe(self) -> Observation: ...
 
+    def page_text(self) -> str:
+        """The text a person sees rendered, which the accessibility tree can leave out (a bare label, say).
+        Adapters that cannot read it answer nothing, and the visibleText check then trusts the tree alone."""
+        return ""
+
     def goto(self, url: str) -> None: ...
 
     def wait(self, seconds: float) -> None: ...

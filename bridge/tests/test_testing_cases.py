@@ -317,6 +317,28 @@ def test_validation_rejects_bad_cases(yaml_text, message):
     assert message in str(caught.value)
 
 
+def test_visible_text_falls_back_to_the_rendered_page():
+    # Chrome leaves a bare <label> out of the accessibility tree, so the tree alone says a visible word is missing.
+    class TreeBlind(FakeBrowser):
+        def page_text(self):
+            return "Score 0 Best 0 Join the numbers and get to the 2048 tile"
+
+    case = load_case("id: t\nname: T\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: Score\n")
+    outcome = CaseRunner(TreeBlind()).run(case)
+    assert outcome.steps[0]["status"] == "passed", outcome.steps[0]
+    assert "page text" in outcome.steps[0]["assertions"][0]["message"], outcome.steps[0]["assertions"][0]
+
+    # Still absent when the page does not show it either.
+    case = load_case("id: t\nname: T\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: Goodbye\n")
+    outcome = CaseRunner(TreeBlind()).run(case)
+    assert outcome.steps[0]["status"] == "failed"
+
+    # An adapter that cannot read the page keeps the old answer, from the tree alone.
+    outcome = CaseRunner(FakeBrowser()).run(load_case("id: t\nname: T\nsteps:\n  - id: a\n    action: assert\n    checks:\n      - visibleText: Welcome\n"))
+    assert outcome.steps[0]["status"] == "passed"
+    assert "page text" not in outcome.steps[0]["assertions"][0]["message"]
+
+
 def test_substitute_unknown_variable_is_rejected():
     assert substitute("hello {{ name }}", {"name": "Ada"}) == "hello Ada"
     with pytest.raises(CaseValidationError, match="unknown variable 'missing'"):

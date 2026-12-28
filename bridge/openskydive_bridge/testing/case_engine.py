@@ -59,6 +59,17 @@ def _substitute_step(step: Step, variables: Mapping[str, str]) -> Step:
     return Step.from_dict(data, 1, "step")
 
 
+def _page_text(browser: BrowserApp) -> str:
+    """The rendered text, when this adapter can read it; adapters that cannot answer nothing."""
+    read = getattr(browser, "page_text", None)
+    if not callable(read):
+        return ""
+    try:
+        return str(read() or "")
+    except Exception:
+        return ""
+
+
 def _match_text(actual: str, expected: str, *, exact: bool) -> bool:
     return actual.strip() == expected.strip() if exact else expected in actual
 
@@ -78,12 +89,21 @@ def _url_matches(expected: Any, actual: str) -> bool:
     return _check_url_or_title("url", expected, actual)[0]
 
 
+def _observation_text(browser: BrowserApp) -> str:
+    """What the page shows, tree first and the rendered document after: the tree leaves some visible words out."""
+    try:
+        tree = browser.observe().text
+    except Exception:
+        tree = ""
+    return f"{tree}\n{_page_text(browser)}"
+
+
 def _unmet_conditions(browser: BrowserApp, until: Mapping[str, Any]) -> list[str]:
     """The wait conditions that do not hold yet, in the order they were written."""
     unmet: list[str] = []
     if "url" in until and not _url_matches(until["url"], browser.state().url):
         unmet.append("url")
-    if "text" in until and str(until["text"]) not in browser.observe().text:
+    if "text" in until and not _match_text(_observation_text(browser), str(until["text"]), exact=False):
         unmet.append("text")
     if "selector" in until and browser.find_selector(str(until["selector"])) is None:
         unmet.append("selector")
@@ -185,8 +205,15 @@ class CaseRunner:
             elif kind == "visibleText":
                 passed = _match_text(observation.text, str(check.value), exact=check.exact)
                 expected = check.value
-                actual_out = f"text{' (exact)' if check.exact else ''} present" if passed else "text not found"
-                message = f"visibleText: expected {check.value!r}, {'found' if passed else 'not found'}"
+                found_in = "tree"
+                if not passed:
+                    # The tree is what the model reads, but it leaves some visible words out; the page itself is
+                    # the last word on what a person can see.
+                    rendered = _page_text(self.browser)
+                    if rendered and _match_text(rendered, str(check.value), exact=check.exact):
+                        passed, found_in = True, "page text"
+                actual_out = f"text{' (exact)' if check.exact else ''} present in {found_in}" if passed else "text not found"
+                message = f"visibleText: expected {check.value!r}, {'found in the ' + found_in if passed else 'not found'}"
             elif kind == "elementVisible":
                 try:
                     resolved = resolve_target(check.locator, self.browser)  # type: ignore[arg-type]

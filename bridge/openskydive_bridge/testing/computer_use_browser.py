@@ -810,6 +810,16 @@ class ComputerUseBrowser:
         return Observation(url=self._url, title=self._title, text=self._tree_text, screenshot=screenshot,
                            console_errors=console, network_errors=network)
 
+    def page_text(self) -> str:
+        """What the page shows, read from the document: innerText skips hidden nodes, as a person would."""
+        if self._cdp is None:
+            return ""
+        try:
+            value = self._cdp.evaluate("document.body ? document.body.innerText : ''")
+        except Exception:
+            return ""
+        return value if isinstance(value, str) else ""
+
     def state(self) -> PageState:
         if self._app is not None:
             self._refresh(include_screenshot=False)
