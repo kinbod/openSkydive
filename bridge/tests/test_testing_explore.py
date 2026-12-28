@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
+from openskydive_bridge.testing.coverage import ElementCoverage
 from openskydive_bridge.testing.explore import BrainDecision, Budget, Charter, Explorer
 from openskydive_bridge.testing.report import LocalArtifactStore
 
@@ -41,6 +42,22 @@ class ExploreBrowser:
 
     def refresh(self):
         self.calls.append(("refresh",))
+
+    # Interactive elements and the page-action recorder; the real adapter does both through CDP.
+    def list_interactive_elements(self):
+        self.calls.append(("list_interactive_elements",))
+        return [
+            {"selector": item["selector"], "tag": "a", "role": item.get("role"), "name": item.get("name")}
+            for item in self.pages.get(self.current, {}).get("elements", [])
+            if item.get("selector")
+        ]
+
+    def start_recording(self):
+        self.calls.append(("start_recording",))
+
+    def take_recorded_actions(self):
+        actions, self.page_actions = getattr(self, "page_actions", []), []
+        return actions
 
     def _find(self, **match):
         for element in self.pages.get(self.current, {}).get("elements", []):
@@ -255,6 +272,35 @@ def test_exploration_records_model_io_per_step_only_when_asked():
     assert model[0]["prompt"] == "goal: Find bugs in settings"
     assert model[1]["response"] == "acted"
     assert "model" not in run()
+
+
+def test_exploration_tracks_element_coverage_and_what_each_step_operated():
+    pages = {
+        "https://app.test/": {
+            "title": "Home",
+            "text": "hello",
+            "elements": [
+                {"selector": "#settings", "role": "link", "name": "Settings", "point": (0.5, 0.5)},
+                {"selector": "#help", "role": "link", "name": "Help", "point": (0.5, 0.5)},
+            ],
+        },
+    }
+    browser = ExploreBrowser(pages)
+    browser.page_actions = [{"kind": "click", "selector": "#settings", "url": "https://app.test/"}]
+    brain = ScriptedBrain([BrainDecision.act("open settings", title="Open settings"), BrainDecision.finish("done")])
+    coverage = ElementCoverage()
+    result = Explorer(browser, ScriptedActor(browser), brain, coverage=coverage).run(charter())
+    # The page's own record of the step is evidence in the report and marks the control as exercised.
+    assert result.steps[0]["result"]["actions"] == [{"kind": "click", "selector": "#settings", "url": "https://app.test/"}]
+    assert coverage.report() == [
+        {"url": "https://app.test/", "seen": 2, "operated": 1, "missing": [{"selector": "#help", "tag": "a", "role": "link", "name": "Help"}]}
+    ]
+    assert ("start_recording",) in browser.calls
+
+    # Without a coverage tracker the explorer does not list elements or record page actions.
+    browser = ExploreBrowser(pages)
+    Explorer(browser, ScriptedActor(browser), ScriptedBrain([BrainDecision.finish("done")])).run(charter())
+    assert not any(call[0] in ("list_interactive_elements", "start_recording") for call in browser.calls)
 
 
 def test_exploration_budget_stops_and_never_issues_more_actions():

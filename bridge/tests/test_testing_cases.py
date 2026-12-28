@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, HealSuggestion, JudgeResult, ModelTrace, Observation, PageState
+from openskydive_bridge.testing.coverage import ElementCoverage
 from openskydive_bridge.testing.case_engine import CaseRunner
 from openskydive_bridge.testing.case_model import (
     CaseValidationError,
@@ -73,7 +74,7 @@ class FakeBrowser:
         self.calls.append(("refresh",))
 
     def _match(self, element):
-        return ElementMatch(point=element["point"], description=element.get("text", ""), element_id=element.get("selector"), rect={"x": 0, "y": 0, "w": 1, "h": 1})
+        return ElementMatch(point=element["point"], description=element.get("text", ""), element_id=element.get("selector"), selector=element.get("selector"), rect={"x": 0, "y": 0, "w": 1, "h": 1})
 
     def find_text(self, text, *, exact=False, nth=0):
         self.calls.append(("find_text", text, exact, nth))
@@ -156,10 +157,15 @@ class FakeBrowser:
         actions, self.page_actions = getattr(self, "page_actions", []), []
         return actions
 
-    # Interactive elements for heal suggestions; the real adapter lists them through CDP.
+    # Interactive elements for heal suggestions and coverage; the real adapter lists them through CDP.
     def list_interactive_elements(self):
         self.calls.append(("list_interactive_elements",))
-        return [{"selector": "#login", "tag": "a", "role": "link", "name": "Login"}]
+        _, elements = self._page()
+        return [
+            {"selector": item["selector"], "tag": "a" if item.get("role") == "link" else "button", "role": item.get("role"), "name": item.get("name")}
+            for item in elements
+            if item.get("selector")
+        ]
 
 
 class FakeActor:
@@ -931,6 +937,42 @@ def test_model_io_is_recorded_per_step_only_when_the_session_asks_for_it():
     # A heal suggestion's call is traced the same way.
     outcome = CaseRunner(FakeBrowser(), actor=TracingActor(), healer=TracingActor(), record_model_io=True).run(load_case(HEAL_CASE))
     assert [item["purpose"] for item in outcome.steps[0]["result"]["model"]] == ["suggest"]
+
+
+COVERAGE_CASE = (
+    "id: cov\nname: Cov\nsteps:\n"
+    "  - id: go\n    action: goto\n    url: https://app.test/\n"
+    "  - id: click\n    action: click\n    target: { selector: '#login' }\n"
+    "  - id: ai\n    action: ai\n    instruction: search for shoes\n"
+)
+
+
+def test_element_coverage_lists_what_each_page_showed_and_what_was_never_operated():
+    coverage = ElementCoverage()
+    browser = FakeBrowser(elements=[{"text": "Docs", "role": "link", "name": "Docs", "selector": "#docs", "point": (0.1, 0.1)}])
+    browser.page_actions = [{"kind": "type", "selector": "#q", "valueLength": "5", "url": "https://app.test/"}]
+    outcome = CaseRunner(browser, actor=FakeActor(), coverage=coverage).run(load_case(COVERAGE_CASE))
+    assert outcome.report["status"] == "passed"
+    # The click step's resolved target and the ai step's recorded typing count; the Docs link was only seen.
+    assert coverage.report() == [
+        {
+            "url": "https://app.test/",
+            "seen": 3,
+            "operated": 2,
+            "missing": [{"selector": "#docs", "tag": "a", "role": "link", "name": "Docs"}],
+        }
+    ]
+
+    # A learned target replayed without the model is a click like any other.
+    learned = load_case(COVERAGE_CASE.replace("    instruction: search for shoes\n", "    instruction: search for shoes\n    learned:\n      target: { selector: '#q' }\n"))
+    coverage = ElementCoverage()
+    CaseRunner(FakeBrowser(), actor=FakeActor(), coverage=coverage).run(learned)
+    assert coverage.report()[0]["missing"] == []
+
+    # Without a coverage tracker the page is never asked for its elements.
+    browser = FakeBrowser()
+    CaseRunner(browser, actor=FakeActor()).run(load_case(COVERAGE_CASE))
+    assert not any(call[0] == "list_interactive_elements" for call in browser.calls)
 
 
 def test_learned_is_only_allowed_on_ai_steps_and_round_trips():

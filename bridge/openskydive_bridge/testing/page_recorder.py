@@ -15,8 +15,10 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-# Shared by the recorder and the element list: a stable selector, an ARIA role and an accessible name for an element.
-_HELPERS = r"""
+# A stable selector for an element: a unique id/test-id/name/aria-label/placeholder attribute, else a short
+# path of tags with nth-of-type. Shared by the recorder, the element list and the adapter's locators, so a click
+# the engine dispatched and the same control in the element list carry the same selector.
+_DESCRIBE = r"""
   const unique = (s) => document.querySelectorAll(s).length === 1;
   const describe = (el) => {
     for (const attr of ['data-testid', 'id', 'name', 'aria-label', 'placeholder']) {
@@ -39,24 +41,32 @@ _HELPERS = r"""
     }
     return parts.join(' > ');
   };
-  const ROLES = {A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', SUMMARY: 'button'};
-  const INPUT_ROLES = {button: 'button', checkbox: 'checkbox', radio: 'radio', submit: 'button', reset: 'button',
-                       range: 'slider', number: 'spinbutton'};
-  const role = (el) => {
-    const explicit = el.getAttribute('role');
-    if (explicit) return explicit;
-    if (el.tagName === 'INPUT') return INPUT_ROLES[el.type] || 'textbox';
-    return ROLES[el.tagName] || null;
-  };
-  const name = (el) => {
-    const label = el.getAttribute('aria-label') || el.getAttribute('title')
-      || (el.labels && el.labels[0] ? el.labels[0].textContent.trim() : '');
-    if (label) return label;
-    const text = (el.textContent || '').trim();
-    return text.length > 80 ? text.slice(0, 80) : text;
-  };
-  const where = (el) => ({selector: describe(el), tag: el.tagName.toLowerCase(), role: role(el), name: name(el)});
 """
+
+# An ARIA role and an accessible name, on top of the selector.
+_HELPERS = (
+    _DESCRIBE
+    + "\n  const ROLES = {A: 'link', BUTTON: 'button', SELECT: 'combobox', TEXTAREA: 'textbox', IMG: 'img', SUMMARY: 'button'};"
+    + "\n  const INPUT_ROLES = {button: 'button', checkbox: 'checkbox', radio: 'radio', submit: 'button', reset: 'button',"
+    + "\n                       range: 'slider', number: 'spinbutton'};"
+    + "\n  const role = (el) => {"
+    + "\n    const explicit = el.getAttribute('role');"
+    + "\n    if (explicit) return explicit;"
+    + "\n    if (el.tagName === 'INPUT') return INPUT_ROLES[el.type] || 'textbox';"
+    + "\n    return ROLES[el.tagName] || null;"
+    + "\n  };"
+    + "\n  const name = (el) => {"
+    + "\n    const label = el.getAttribute('aria-label') || el.getAttribute('title')"
+    + "\n      || (el.labels && el.labels[0] ? el.labels[0].textContent.trim() : '');"
+    + "\n    if (label) return label;"
+    + "\n    const text = (el.textContent || '').trim();"
+    + "\n    return text.length > 80 ? text.slice(0, 80) : text;"
+    + "\n  };"
+    + "\n  const where = (el) => ({selector: describe(el), tag: el.tagName.toLowerCase(), role: role(el), name: name(el)});"
+)
+
+# For the adapter's locator scripts, which return the element they found: the same selector the element list uses.
+DESCRIBE = _DESCRIBE
 
 INSTALL = (
     "(() => {"
@@ -74,11 +84,11 @@ INSTALL = (
     + "\n  const element = (e) => (e.target instanceof Element ? e.target : null);"
     + "\n  document.addEventListener('click', (e) => {"
     + "\n    const el = element(e);"
-    + "\n    if (el) push({kind: 'click', ...where(el)});"
+    + "\n    if (el) push({kind: 'click', ...where(el), url: location.href});"
     + "\n  }, true);"
     + "\n  document.addEventListener('input', (e) => {"
     + "\n    const el = element(e);"
-    + "\n    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length)});"
+    + "\n    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length), url: location.href});"
     + "\n  }, true);"
     + "\n  document.addEventListener('keydown', (e) => {"
     + "\n    if (e.key.length !== 1) push({kind: 'press', key: e.key});"

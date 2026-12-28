@@ -12,7 +12,7 @@ import pytest
 
 from openskydive_bridge.testing.actor import BridgeAgentActor, ChatCompletionsBrain
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
-from openskydive_bridge.testing.computer_use_browser import ComputerUseBrowser, _image_size, _tree_title, parse_tree
+from openskydive_bridge.testing.computer_use_browser import BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree
 from openskydive_bridge.testing.explore import BrainDecision, ExplorationContext
 from openskydive_bridge.testing.report import ReportQueue
 from openskydive_bridge.testing.runner import run_session
@@ -377,6 +377,9 @@ class RunnerBrowser:
     def find_text(self, text, *, exact=False, nth=0):
         return None
 
+    def list_interactive_elements(self):
+        return [{"selector": "#logo", "tag": "a", "role": "link", "name": "Home"}]
+
     def find_role(self, role, name=None, *, nth=0):
         return None
 
@@ -567,6 +570,10 @@ def test_runner_sends_screenshots_to_the_brain_and_judges_visually_when_enabled(
     assert result["ok"] is True
     assert seen == {"screenshot": PNG, "judged": PNG}
     assert result["report"]["steps"][0]["assertions"][0]["message"] == "aiVisual (screenshot): green"
+    # Every run lists, per page, the controls it showed and never operated.
+    assert result["report"]["element_coverage"] == [
+        {"url": "https://app.test/", "seen": 1, "operated": 0, "missing": [{"selector": "#logo", "tag": "a", "role": "link", "name": "Home"}]}
+    ]
 
     seen.clear()
     request["session"]["sendScreenshots"] = False
@@ -614,6 +621,43 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         ]
         assert adapter.take_recorded_actions() == []
         assert any("__openskydiveRecorder" in expression for expression in adapter._cdp.expressions)
+    finally:
+        adapter.close()
+
+
+def test_real_browser_adapter_carries_the_recorder_selector_on_located_elements():
+    class LocatingCdp(BrowserCdp):
+        """The real locator scripts, answered without a browser."""
+
+        def __init__(self, port):
+            super().__init__(port)
+            self.expressions: list[str] = []
+
+        def _send(self, method, params):
+            if method != "Runtime.evaluate":
+                return None
+            self.expressions.append(params["expression"])
+            if "labelOf" in params["expression"]:  # the text lookup; selector and role lookups answer nothing
+                return {"result": {"value": {"x": 10, "y": 10, "w": 100, "h": 100, "innerW": 100, "innerH": 100, "url": "https://app.test/", "title": "Home",
+                                        "text": "Login", "selector": "html > body > a:nth-child(1)", "recSelector": "#login"}}}
+            return None
+
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome",
+        profile="fresh",
+        computer_factory=lambda: computer,
+        launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: LocatingCdp(port),
+    )
+    adapter.start()
+    try:
+        match = adapter.find_text("Login")
+        # The same selector the element list and the page recorder use, so coverage can match the click to a control.
+        assert match is not None and match.selector == "#login"
+        text_lookup = next(expression for expression in adapter._cdp.expressions if "labelOf" in expression)
+        assert "const unique" in text_lookup and "recSelector: describe(e)" in text_lookup
+        assert adapter.find_selector("#submit") is None  # the fake answers nothing for a selector lookup
     finally:
         adapter.close()
 

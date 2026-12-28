@@ -68,6 +68,7 @@ def resolve_target(target: Locator, browser: BrowserApp) -> ResolvedTarget:
             element_id=match.element_id,
             rect=match.rect,
             matched_kind=locator.kind,
+            selector=match.selector,
         )
         attempts.append({"locator": locator.describe(), "matched": True, "description": match.description})
         return ResolvedTarget(match=match, used=locator, attempts=tuple(attempts))

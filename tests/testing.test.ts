@@ -533,6 +533,34 @@ describe("testing desktop view", () => {
     expect(details.querySelector("pre")?.textContent).toContain("page: x\nSign in");
   });
 
+  it("lists per page the controls a run showed but never operated", async () => {
+    createTestingView(root, {
+      storage,
+      text: testingText("en"),
+      run: async () => ({
+        ok: true,
+        report: {
+          status: "passed",
+          element_coverage: [
+            { url: "https://app.test/", seen: 3, operated: 1, missing: [{ selector: "#docs", tag: "a", role: "link", name: "Docs" }] },
+            { url: "https://app.test/settings", seen: 2, operated: 2, missing: [] },
+          ],
+        },
+      }),
+    });
+    const start = [...root.querySelectorAll("button")].find((button) => button.textContent === "Start test session")!;
+    start.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    const pages = [...root.querySelectorAll("details.testing-coverage")];
+    expect(pages.map((page) => page.querySelector("summary")?.textContent)).toEqual([
+      "https://app.test/ · 1/3 controls exercised",
+      "https://app.test/settings · 2/2 controls exercised",
+    ]);
+    expect(pages[0]!.textContent).toContain('link "Docs" · #docs');
+    expect(pages[1]!.querySelector("li")).toBeNull();
+  });
+
   it("can be previewed in Chinese", () => {
     saveProject([newTestCase("zh")], storage);
     createTestingView(root, { storage, text: testingText("zh-CN") });

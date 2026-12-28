@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Protocol, Sequence
+from typing import Any, ClassVar, Mapping, Protocol, Sequence
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class ElementMatch:
     element_id: str | None = None
     rect: dict[str, float] | None = None
     matched_kind: str = ""
+    selector: str | None = None  # the page recorder's selector for the element, when the adapter could compute one
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,24 @@ class AiActor(Protocol):
     def act(self, instruction: str, observation: Observation, *, context: Sequence[str] = ()) -> ActorResult: ...
 
     def judge(self, instruction: str, observation: Observation) -> JudgeResult: ...
+
+
+def start_recording(browser: BrowserApp) -> None:
+    """Ask an adapter that can record what the page received to start, before a model-driven step."""
+    start = getattr(browser, "start_recording", None)
+    if callable(start):
+        start()
+
+
+def take_recorded_actions(browser: BrowserApp) -> list[dict[str, Any]]:
+    """What the page received since start_recording; adapters that cannot record answer nothing."""
+    take = getattr(browser, "take_recorded_actions", None)
+    if not callable(take):
+        return []
+    try:
+        return [dict(item) for item in (take() or []) if isinstance(item, Mapping)]
+    except Exception:
+        return []
 
 
 class ArtifactSink(Protocol):

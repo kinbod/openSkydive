@@ -67,6 +67,8 @@ export interface ReportSummary {
   findings?: { title?: string; severity?: string; confidence?: number; url?: string; expected?: string; actual?: string; data?: { source?: string } }[];
   usage?: { model_calls?: number; cost_usd?: number };
   steps?: ReportStep[];
+  /** Per page: the controls a run showed, how many were operated, and the ones nobody touched. */
+  element_coverage?: { url: string; seen: number; operated: number; missing: { selector: string; tag?: string; role?: string; name?: string }[] }[];
 }
 
 export interface TestingRunResult {
@@ -551,6 +553,20 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
     }
     if (suggestions.length > 0) {
       reportHost.append(el("h4", {}, [t.learnedTitle]), el("ul", { class: "testing-learned" }, suggestions));
+    }
+    // Per page, the controls the run showed but never operated: a flow nobody tested.
+    const pages: HTMLElement[] = [];
+    for (const page of report.element_coverage ?? []) {
+      const missing = el("ul", {}, (page.missing ?? []).map((item) => el("li", {}, [`${item.role ?? item.tag ?? "element"} "${item.name ?? ""}" · ${item.selector}`])));
+      pages.push(
+        el("details", { class: "testing-coverage" }, [
+          el("summary", {}, [`${page.url} · ${page.operated}/${page.seen} ${t.controlsExercised}`]),
+          missing,
+        ]),
+      );
+    }
+    if (pages.length > 0) {
+      reportHost.append(el("h4", {}, [t.coverage]), el("div", { class: "testing-coverage-pages" }, pages));
     }
     // With the switch on, each step shows what its model calls were asked and answered, for tuning prompts and cost.
     const calls: HTMLElement[] = [];

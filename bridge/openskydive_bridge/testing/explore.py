@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from .browser import AiActor, ArtifactSink, BrowserApp, ModelTrace, Observation
+from .browser import AiActor, ArtifactSink, BrowserApp, ModelTrace, Observation, start_recording, take_recorded_actions
+from .coverage import ElementCoverage
 from .safety import SessionPolicy
 
 # The same instruction leaving the page unchanged this many times in a row is a loop: the brain is stuck.
@@ -181,6 +182,7 @@ class Explorer:
         max_text_chars: int = 8000,
         include_screenshots: bool = False,
         record_model_io: bool = False,
+        coverage: ElementCoverage | None = None,
     ):
         self.browser = browser
         self.actor = actor
@@ -193,6 +195,8 @@ class Explorer:
         self.max_text_chars = max_text_chars
         self.include_screenshots = include_screenshots
         self.record_model_io = record_model_io
+        # Which controls each page showed and which were operated; shared with the case runner when both run.
+        self.coverage = coverage
 
     def _save_evidence(self, observation: Observation, *, finding_key: str, filename: str) -> str | None:
         if self.artifacts is None or not observation.screenshot:
@@ -310,6 +314,8 @@ class Explorer:
             self.browser.goto(charter.start_url)
             observation = self.browser.observe()
             record_coverage(observation)
+            if self.coverage is not None:
+                self.coverage.snapshot(self.browser, observation.url)
             observe_anomalies(observation, repro=[])
             steps_taken = 0
             last_signature: tuple[str, str, str] | None = None
@@ -407,8 +413,15 @@ class Explorer:
                 acted = None
                 error = ""
                 traces: list[dict[str, Any]] = [decision.trace.to_dict()] if self.record_model_io and decision.trace is not None else []
+                actions: list[dict[str, Any]] = []
                 try:
+                    if self.coverage is not None:
+                        start_recording(self.browser)
                     acted = self.actor.act(decision.instruction, observation, context=[charter.name, charter.goal])
+                    if self.coverage is not None:
+                        # What the page received is evidence for the report and tells coverage which control was used.
+                        actions = take_recorded_actions(self.browser)
+                        self.coverage.operated_actions(observation.url, actions)
                     model_calls += acted.model_calls
                     cost_usd += acted.cost_usd
                     if self.record_model_io and acted.trace is not None:
@@ -418,6 +431,8 @@ class Explorer:
                 except Exception as exc:
                     error = f"{type(exc).__name__}: {exc}"
                 after = self.browser.observe()
+                if self.coverage is not None:
+                    self.coverage.snapshot(self.browser, after.url)
                 step = {
                     "step_id": f"explore-{seq}",
                     "case_key": None,
@@ -432,6 +447,7 @@ class Explorer:
                         "instruction": decision.instruction,
                         "note": acted.note if acted else "",
                         **(acted.data if acted else {}),
+                        **({"actions": actions} if self.coverage is not None else {}),
                         **({"model": traces} if traces else {}),
                     },
                     "error": error,

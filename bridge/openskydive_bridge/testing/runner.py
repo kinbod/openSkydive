@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping
 
 from .case_engine import CaseRunner
 from .case_model import TestCase, load_cases
+from .coverage import ElementCoverage
 from .explore import Budget, Charter, Explorer
 from .report import ReportBuilder, ReportQueue, Uploader
 from .safety import SessionPolicy, origin_of, normalize_origins, redactor_for, scrub_event, scrub_report, secret_variables
@@ -164,23 +165,26 @@ def run_session(
         elif hasattr(browser, "__enter__"):
             browser = stack.enter_context(browser)
         try:
+            coverage = ElementCoverage()
             if cases:
                 # With screenshots enabled, a brain that can judge from the image takes aiVisual checks; otherwise the actor's text-only judge does.
                 judge = brain if send_screenshots and brain is not None and callable(getattr(brain, "judge", None)) else None
-                runner = CaseRunner(browser, actor=actor, judge=judge, healer=brain, artifacts=store, events=events, policy=policy, record_model_io=record_model_io)
+                runner = CaseRunner(browser, actor=actor, judge=judge, healer=brain, artifacts=store, events=events, policy=policy, record_model_io=record_model_io, coverage=coverage)
                 outcomes, _steps = runner.run_many(cases)
                 builder.add_cases(outcomes)
             if mode in ("explore", "mixed"):
                 charter = _session_charter(session)
-                explorer = Explorer(browser, actor, brain, artifacts=store, events=events, policy=policy, include_screenshots=send_screenshots, record_model_io=record_model_io)
+                explorer = Explorer(browser, actor, brain, artifacts=store, events=events, policy=policy, include_screenshots=send_screenshots, record_model_io=record_model_io, coverage=coverage)
                 result = explorer.run(charter)
                 builder.add_exploration(result)
+            builder.set_element_coverage(coverage.report())
             builder.set_artifacts(store.manifest())
             report = scrub_report(builder.build(), redactor)
             report_path = queue.enqueue(report)
         except Exception as error:
             failure = error
             detail = redactor.scrub(f"{type(error).__name__}: {error}")
+            builder.set_element_coverage(coverage.report())
             report = scrub_report(builder.set_artifacts(store.manifest()).build(status="failed", summary=detail), redactor)
             report_path = queue.enqueue(report)
         finally:

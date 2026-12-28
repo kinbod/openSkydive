@@ -325,9 +325,10 @@ class BrowserCdp:
         expression = (
             "sel => { let e; try { e = document.querySelector(sel); } catch (_) { return null; } "
             "if (!e) return null; const r = e.getBoundingClientRect(); "
-            + self._PATH_OF +
-            "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
-            "innerW: window.innerWidth, innerH: window.innerHeight, selector: sel, "
+            + self._PATH_OF
+            + page_recorder.DESCRIBE
+            + "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
+            "innerW: window.innerWidth, innerH: window.innerHeight, selector: sel, recSelector: describe(e), "
             "url: location.href, title: document.title, "
             "text: (e.innerText || e.value || e.getAttribute('aria-label') || '').slice(0, 120)}; }"
         )
@@ -342,9 +343,10 @@ class BrowserCdp:
             "const label = labelOf(e).toLowerCase(); return arg.exact ? label === needle : label.includes(needle); }); "
             "matches.sort((a,b) => { const act = e => /^(BUTTON|A|INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.getAttribute('role') ? 0 : 1; return act(a)-act(b); }); "
             "const e = matches[arg.nth]; if (!e) return null; const r = e.getBoundingClientRect(); "
-            + self._PATH_OF +
-            "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
-            "innerW: window.innerWidth, innerH: window.innerHeight, selector: pathOf(e), url: location.href, title: document.title, text: labelOf(e).slice(0,120)}; }"
+            + self._PATH_OF
+            + page_recorder.DESCRIBE
+            + "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
+            "innerW: window.innerWidth, innerH: window.innerHeight, selector: pathOf(e), recSelector: describe(e), url: location.href, title: document.title, text: labelOf(e).slice(0,120)}; }"
         )
         return self._center_of(expression, {"text": text, "exact": exact, "nth": nth})
 
@@ -356,9 +358,10 @@ class BrowserCdp:
             "const matches = nodes.filter(e => { const r = e.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0) return false; "
             "return !needle || nameOf(e).toLowerCase().includes(needle); }); "
             "const e = matches[arg.nth]; if (!e) return null; const r = e.getBoundingClientRect(); "
-            + self._PATH_OF +
-            "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
-            "innerW: window.innerWidth, innerH: window.innerHeight, selector: pathOf(e), url: location.href, title: document.title, text: nameOf(e).slice(0,120)}; }"
+            + self._PATH_OF
+            + page_recorder.DESCRIBE
+            + "return {x: r.left + r.width / 2, y: r.top + r.height / 2, w: window.innerWidth, h: window.innerHeight, "
+            "innerW: window.innerWidth, innerH: window.innerHeight, selector: pathOf(e), recSelector: describe(e), url: location.href, title: document.title, text: nameOf(e).slice(0,120)}; }"
         ).replace("/*__ROLES__*/", json.dumps({
             "button": "button,[role=button],input[type=button],input[type=submit]",
             "link": "a[href],[role=link]",
@@ -803,7 +806,9 @@ class ComputerUseBrowser:
         inner_h = float(target.get("innerH") or target.get("h") or 1)
         x = max(0.0, min(1.0, float(target.get("x") or 0) / inner_w))
         y = max(0.0, min(1.0, float(target.get("y") or 0) / inner_h))
-        return ElementMatch(point=(x, y), description=str(target.get("text") or ""), rect=target, matched_kind=kind)
+        # The recorder's selector when the page computed one, else the locator's own; coverage matches on it.
+        return ElementMatch(point=(x, y), description=str(target.get("text") or ""), rect=target, matched_kind=kind,
+                            selector=str(target.get("recSelector") or target.get("selector") or "") or None)
 
     def find_text(self, text: str, *, exact: bool = False, nth: int = 0) -> ElementMatch | None:
         if self._cdp is not None:

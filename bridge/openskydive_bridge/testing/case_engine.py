@@ -9,8 +9,9 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urljoin, urlsplit
 
-from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observation
+from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observation, start_recording, take_recorded_actions
 from .case_model import Check, Locator, Step, TestCase, substitute
+from .coverage import ElementCoverage
 from .locators import LocatorError, resolve_target
 from .safety import SessionPolicy
 
@@ -101,22 +102,6 @@ def _wait_until(browser: BrowserApp, until: Mapping[str, Any], timeout: float, c
         browser.wait(WAIT_POLL_SECONDS)
 
 
-def _start_recording(browser: BrowserApp) -> None:
-    """Ask an adapter that can record what the page received to start, before an ai step."""
-    start = getattr(browser, "start_recording", None)
-    if callable(start):
-        start()
-
-
-def _take_recorded_actions(browser: BrowserApp) -> list[dict[str, Any]]:
-    take = getattr(browser, "take_recorded_actions", None)
-    if not callable(take):
-        return []
-    try:
-        return [dict(item) for item in (take() or []) if isinstance(item, Mapping)]
-    except Exception:
-        return []
-
 
 def _learned_from_actions(actions: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """A single click the page received, as a locator chain a person can keep in the case.
@@ -150,6 +135,7 @@ class CaseRunner:
         events: Callable[[dict[str, Any]], None] | None = None,
         policy: SessionPolicy | None = None,
         record_model_io: bool = False,
+        coverage: ElementCoverage | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], str] = _iso_now,
     ):
@@ -161,6 +147,8 @@ class CaseRunner:
         self.healer = healer
         # Keep what each model call was asked and answered in the step's result; off unless the session asks for it.
         self.record_model_io = record_model_io
+        # Which controls each page showed and which were operated; shared with the explorer when both run.
+        self.coverage = coverage
         self._traces: list[dict[str, Any]] = []
         self.artifacts = artifacts
         self.emit = events or (lambda _event: None)
@@ -249,6 +237,13 @@ class CaseRunner:
             self.emit({"type": "assertion", "step": step_key, **assertion})
         return results, calls, cost
 
+    def _locate(self, target: Any, browser: BrowserApp):
+        """Resolve a step's target and, when coverage is tracked, note that this control is about to be operated."""
+        resolved = resolve_target(target, browser)
+        if self.coverage is not None:
+            self.coverage.operated(browser.state().url, resolved.match.selector)
+        return resolved
+
     def _perform(self, step: Step, case: TestCase, *, variables: Mapping[str, str]) -> tuple[StepOutcome, dict[str, Any]]:
         """Run one resolved step. Returns the outcome and a small info dict for report context."""
         browser = self.browser
@@ -266,6 +261,8 @@ class CaseRunner:
             if self.record_model_io and self._traces:
                 result["model"] = list(self._traces)
             state = browser.state()
+            if self.coverage is not None:
+                self.coverage.snapshot(browser, state.url)
             final_status = status
             final_error = error
             if status == "passed" and self.policy is not None:
@@ -321,13 +318,13 @@ class CaseRunner:
                 browser.refresh()
             elif step.action == "click":
                 assert step.target is not None
-                resolved = resolve_target(step.target, browser)
+                resolved = self._locate(step.target, browser)
                 result["locator"] = resolved.trace()
                 browser.click(resolved.match)
             elif step.action == "type":
                 assert step.text is not None
                 if step.target is not None:
-                    resolved = resolve_target(step.target, browser)
+                    resolved = self._locate(step.target, browser)
                     result["locator"] = resolved.trace()
                     type_into = getattr(browser, "type_into", None)
                     if callable(type_into):
@@ -347,19 +344,19 @@ class CaseRunner:
                 browser.scroll(str(step.params.get("direction", "down")), int(step.params.get("amount", 500)))
             elif step.action == "select":
                 assert step.target is not None
-                resolved = resolve_target(step.target, browser)
+                resolved = self._locate(step.target, browser)
                 result["locator"] = resolved.trace()
                 value = str(step.params["value"])
                 browser.select(resolved.match, value)
                 result["value"] = value
             elif step.action == "upload":
                 assert step.target is not None
-                resolved = resolve_target(step.target, browser)
+                resolved = self._locate(step.target, browser)
                 result["locator"] = resolved.trace()
                 browser.upload(resolved.match, str(step.params["path"]))
             elif step.action == "download":
                 assert step.target is not None
-                resolved = resolve_target(step.target, browser)
+                resolved = self._locate(step.target, browser)
                 result["locator"] = resolved.trace()
                 save_as = step.params.get("saveAs")
                 downloaded = browser.download(resolved.match, str(save_as) if save_as is not None else None)
@@ -378,7 +375,7 @@ class CaseRunner:
                     # safety check above applies to it exactly as to the model-driven path. Only a failed lookup falls
                     # back to the model; a click that was dispatched and then failed is a real step failure.
                     try:
-                        resolved = resolve_target(step.learned.target, browser)
+                        resolved = self._locate(step.learned.target, browser)
                     except Exception as error:  # not on the page any more: the model gets its turn
                         replay_error = str(error)
                     else:
@@ -390,9 +387,11 @@ class CaseRunner:
                     if self.actor is None:
                         raise StepFailed("no AI actor configured for an ai step")
                     observation = browser.observe()
-                    _start_recording(browser)
+                    start_recording(browser)
                     acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
-                    actions = _take_recorded_actions(browser)
+                    actions = take_recorded_actions(browser)
+                    if self.coverage is not None:
+                        self.coverage.operated_actions(observation.url, actions)
                     calls += acted.model_calls
                     cost += acted.cost_usd
                     if acted.trace is not None:

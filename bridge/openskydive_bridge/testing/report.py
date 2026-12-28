@@ -116,6 +116,7 @@ class ReportBuilder:
         self.steps: list[dict[str, Any]] = []
         self.findings: list[dict[str, Any]] = []
         self.coverage: list[str] = []
+        self.element_coverage: list[dict[str, Any]] = []
         self.artifacts = [dict(item) for item in artifacts]
         self.usage = {"model_calls": 0, "cost_usd": 0.0}
         self.started_at: str | None = None
@@ -149,6 +150,11 @@ class ReportBuilder:
         self._exploration_status = result.status
         self._exploration_summary = result.summary
         self._exploration_reason = result.stop_reason
+        return self
+
+    def set_element_coverage(self, pages: Iterable[Mapping[str, Any]]) -> "ReportBuilder":
+        """Per page: the controls a run showed, how many were operated, and the ones nobody touched."""
+        self.element_coverage = [dict(page) for page in pages]
         return self
 
     def set_artifacts(self, artifacts: Iterable[Mapping[str, Any]]) -> "ReportBuilder":
@@ -196,6 +202,7 @@ class ReportBuilder:
             "summary": summary,
             "usage": self.usage,
             "coverage": self.coverage,
+            "element_coverage": self.element_coverage,
             "cases": self.cases,
             "steps": self.steps,
             "findings": self.findings,

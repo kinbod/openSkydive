@@ -65,6 +65,8 @@ export interface TestingText {
   sendScreenshots: string;
   recordModelIo: string;
   modelIo: string;
+  coverage: string;
+  controlsExercised: string;
   keepLearned: string;
   forgetLearned: string;
   learnedTitle: string;
@@ -156,6 +158,8 @@ const EN: TestingText = {
   sendScreenshots: "Send page screenshots to the model (costs more tokens)",
   recordModelIo: "Record model I/O in the report (prompts contain page text)",
   modelIo: "Model I/O",
+  coverage: "Coverage",
+  controlsExercised: "controls exercised",
   keepLearned: "Keep as click target",
   forgetLearned: "Forget learned target",
   learnedTitle: "Learned from this run",
@@ -248,6 +252,8 @@ const ZH: TestingText = {
   sendScreenshots: "把页面截图发给模型（消耗更多 token）",
   recordModelIo: "把模型 I/O 记进报告（提示词里含页面文本）",
   modelIo: "模型 I/O",
+  coverage: "覆盖率",
+  controlsExercised: "个控件已操作",
   keepLearned: "保留为点击目标",
   forgetLearned: "忘记学习到的目标",
   learnedTitle: "本次运行学到的",

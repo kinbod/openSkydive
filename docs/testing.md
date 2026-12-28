@@ -159,6 +159,14 @@ answered (`result.model`: `purpose` `act`/`judge`/`suggest`/`decide`, the prompt
 one collapsible entry per call. Use it to tune prompts and estimate cost; the prompts contain page text, so turn it
 off before uploading reports from pages with sensitive data.
 
+**Element coverage** is always on: after every step the browser adapter lists the page's interactive elements
+(selector, role and accessible name, through the read-only CDP channel), and the report's `element_coverage` lists
+per page how many controls were shown, how many were operated (a deterministic step's target, a learned replay, or a
+click or typing the page recorder saw during an `ai` step) and which ones nobody touched, up to 50 per page. Pages
+that differ only by query string count as one page. The desktop report shows them under **Coverage**, one collapsible
+entry per page. A control that was only seen is a flow the run never exercised; the list does not judge whether that
+flow matters.
+
 ## Free exploration
 
 `Charter` contains `name`, `goal`, `startUrl`, `allowedOrigins` (defaults to the start URL's origin) and a
@@ -185,7 +193,8 @@ assertion in the report says whether it was judged from the `screenshot` or from
 ## Report and backend
 
 Run reports contain the fields accepted by `PUT /api/v1/runs/{run_id}`: `mode` (`cases`/`explore`/`mixed`),
-`status`, `target`, `started_at`/`ended_at`, `usage`, `coverage`, `cases`, `steps` (with nested `assertions`),
+`status`, `target`, `started_at`/`ended_at`, `usage`, `coverage` (pages visited), `element_coverage` (controls
+shown and operated per page), `cases`, `steps` (with nested `assertions`),
 `findings` and `artifacts`. See [backend/README.md](../backend/README.md) for the API, environment variables
 and Docker Compose setup (PostgreSQL + MinIO). Upload is idempotent: artifacts are PUT by id with metadata
 headers, then the full report is PUT. The local queue (`ReportQueue`) keeps reports and artifacts until
@@ -207,6 +216,8 @@ uploaded and lets the desktop retry offline.
   Typed values are never sent or recorded, only their length.
 - With **Record model I/O in the report** on, the prompts sent to the model (which include page text and element
   names) and the model's answers are written into the local report and are uploaded with it when upload is on.
+- Every run lists, per page, the interactive elements the page showed (selector, role and accessible name) in the
+  local report's `element_coverage`, uploaded with the rest of the report. Typed values are not included.
 - Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
   Windows, process group on Unix).
 - openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)
