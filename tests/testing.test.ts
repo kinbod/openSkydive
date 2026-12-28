@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   CaseFormatError,
@@ -16,6 +18,7 @@ import {
   CASES_KEY,
   SESSION_KEY,
   createTestingView,
+  describeTestingEvent,
   loadProject,
   loadSession,
   saveProject,
@@ -583,3 +586,26 @@ function serializedWithId(id: string): string {
   const parsed = parseCaseYaml(SAMPLE);
   return serializeCaseYaml({ ...parsed, id });
 }
+
+describe("the live runner events", () => {
+  const fixtures = readFileSync(resolve(__dirname, "../protocol/testing.jsonl"), "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+  it("says what every event of the testing protocol means", () => {
+    // An event the view does not know falls through to its bare name: the protocol file is the list it must cover.
+    expect(fixtures.length).toBeGreaterThanOrEqual(5);
+    for (const event of fixtures) {
+      expect(describeTestingEvent(event), `unhandled event ${String(event["type"])}`).not.toBe(event["type"]);
+    }
+  });
+
+  it("names a refusal, a failed exploration and a timed-out case with their reason", () => {
+    expect(describeTestingEvent({ type: "safety_refusal", reason: "the action looks risky", instruction: "Submit the order" })).toBe(
+      "Refused: Submit the order (the action looks risky)",
+    );
+    expect(describeTestingEvent({ type: "explore_failed", reason: "browser did not appear" })).toBe("Exploration failed: browser did not appear");
+    expect(describeTestingEvent({ type: "case_timeout", case: "login", phase: "steps" })).toBe("Case login timed out during steps");
+  });
+});

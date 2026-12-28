@@ -29,7 +29,7 @@ can be imported/exported. The backend stores reports and evidence (PostgreSQL + 
 | AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py` | Implemented and tested with fake agent / mocked HTTP |
 | Session runner + Tauri commands (`start_testing_session`, `upload_testing_reports`) | `bridge/openskydive_bridge/testing/runner.py`, `src-tauri/src/app.rs`, `src/main.ts` | Wired end-to-end: UI → Rust → bridge runner → local queue → backend upload |
 | Checks across that boundary: the desktop's command line, request file and report, and the window on a test X server | `src-tauri/tests/testing_bridge.rs`, `qa/linux-smoke/testing_window.py` | Implemented and run in CI (`core`, `core-windows`, `ui-linux-smoke`) |
-| Testing protocol events | `protocol/testing.jsonl` | Implemented |
+| Live progress events, their protocol file and their rendering | `protocol/testing.jsonl`, `describeTestingEvent` in `src/testing/testingView.ts` | Implemented; both sides are checked against the file |
 
 The Python engine stays adapter-based: `BrowserApp` performs real browser GUI operations and `AiActor`
 performs free-form instructions/visual judgments. `ComputerUseBrowser` backs `BrowserApp` with the real
@@ -50,6 +50,11 @@ environment, and streams progress events (`testing-event`) to the window while r
 findings, upload status). A token entered in the window is stored in the system keychain and reused when the
 field is left blank. When upload is enabled and a token is available, the runner uploads artifacts then the
 report and marks the local queue entry uploaded; failed uploads stay pending for `upload_testing_reports`.
+
+The events and their fields are the ones `protocol/testing.jsonl` lists. Two tests keep that file from drifting:
+the bridge's fail when the code emits an event the file does not describe, and the view's fail when the file
+describes an event the window would show as a bare name. `run_stopped` is the one line the core adds itself, when
+it ends the runner process.
 
 ## Configured case YAML
 

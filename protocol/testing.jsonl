@@ -1,9 +1,19 @@
-{"dir":"event","type":"testing_started","run_id":"run-1","mode":"mixed","name":"Checkout regression and exploration","target":{"url":"https://staging.example.test","browser":"chrome","profile":"fresh"}}
-{"dir":"event","type":"testing_case_started","run_id":"run-1","case_key":"login-happy","name":"Login flow"}
-{"dir":"event","type":"testing_step","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","seq":1,"action":"click","title":"Click Login","status":"passed","locator":{"matched":"text='Login'","point":[0.25,0.2]}}
-{"dir":"event","type":"testing_step_retry","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","attempt":2,"error":"could not find target: text='Login'"}
-{"dir":"event","type":"testing_explore_loop","run_id":"run-1","instruction":"click the login button","repeats":3}
-{"dir":"event","type":"testing_assertion","run_id":"run-1","case_key":"login-happy","step_id":"login-happy-1","kind":"visibleText","expected":"Welcome","actual":"Welcome","passed":true,"message":""}
-{"dir":"event","type":"testing_finding","run_id":"run-1","finding_id":"finding-1","title":"Cart badge does not update","severity":"medium","confidence":0.8,"status":"suspected","url":"https://staging.example.test/cart","source":"objective.console"}
-{"dir":"event","type":"testing_finished","run_id":"run-1","status":"completed","summary":"1/1 case(s) passed; 1 finding(s)","cases":1,"findings":1,"usage":{"model_calls":12,"cost_usd":0.12}}
-{"dir":"event","type":"testing_upload","run_id":"run-1","status":"pending","artifacts":2,"message":"Saved locally; waiting to upload"}
+{"dir":"event","type":"run_started","run_id":"run-1","mode":"mixed","name":"Checkout regression and exploration"}
+{"dir":"event","type":"case_started","case":"login-happy","name":"Login flow"}
+{"dir":"event","type":"step_started","case":"login-happy","step":"login-happy-1","action":"click","title":"Click Login"}
+{"dir":"event","type":"assertion","step":"login-happy-2","kind":"visibleText","expected":"Welcome","actual":"text present","passed":true,"message":"visibleText: expected 'Welcome', found"}
+{"dir":"event","type":"step_finished","case":"login-happy","step":"login-happy-1","status":"passed","error":""}
+{"dir":"event","type":"step_retry","case":"login-happy","step":"login-happy-1","attempt":2,"error":"could not find target: text='Login'"}
+{"dir":"event","type":"case_timeout","case":"login-happy","phase":"steps"}
+{"dir":"event","type":"case_finished","case":"login-happy","status":"passed","summary":"2/2 step(s) passed"}
+{"dir":"event","type":"explore_started","charter":"Checkout","goal":"Find bugs in the checkout flow"}
+{"dir":"event","type":"brain_decision","kind":"act"}
+{"dir":"event","type":"safety_refusal","reason":"the requested action looks risky; enable allowRisky to permit it","instruction":"Submit the order"}
+{"dir":"event","type":"step_started","step":"explore-1","action":"ai","title":"Open the cart"}
+{"dir":"event","type":"step_finished","step":"explore-1","status":"passed","error":""}
+{"dir":"event","type":"explore_loop","instruction":"click the login button","repeats":3}
+{"dir":"event","type":"finding","finding_id":"finding-1","title":"Cart badge does not update","severity":"medium","confidence":0.8,"status":"suspected","url":"https://staging.example.test/cart","expected":"Badge shows 2","actual":"Badge shows 1","repro":["Open the cart","Add a second item"],"created_at":"2026-12-27T10:04:12.512000+00:00","data":{"source":"objective.console","artifact_ids":["artifact-1"]}}
+{"dir":"event","type":"explore_finished","status":"completed","summary":"Stopped after 12 steps: 1 finding","findings":1}
+{"dir":"event","type":"explore_failed","reason":"RuntimeError: browser window 'Google Chrome' did not appear"}
+{"dir":"event","type":"run_finished","run_id":"run-1","status":"completed","summary":"1/1 case(s) passed; 1 finding(s)","upload":{"status":"local"}}
+{"dir":"event","type":"run_stopped"}

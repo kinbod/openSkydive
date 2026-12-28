@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from openskydive_bridge.testing.__main__ import main as cli_main
@@ -11,11 +12,35 @@ from openskydive_bridge.testing.case_model import load_cases
 ROOT = Path(__file__).parents[2]
 
 
+def _protocol_events() -> list[dict]:
+    text = (ROOT / "protocol" / "testing.jsonl").read_text(encoding="utf-8")
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _emitted_event_types() -> set[str]:
+    """The event kinds the testing package actually sends, read from the source that sends them."""
+    emitted: set[str] = set()
+    for source in (ROOT / "bridge" / "openskydive_bridge" / "testing").glob("*.py"):
+        emitted.update(re.findall(r'(?:\.emit\(|events\()\{"type": "([a-z_]+)"', source.read_text(encoding="utf-8")))
+    return emitted
+
+
+def test_every_emitted_testing_event_has_a_protocol_fixture():
+    emitted = _emitted_event_types()
+    # The scan is the guard: if the package ever emits differently, this fails rather than quietly checking nothing.
+    assert emitted, "the scan found no events: the testing package emits differently now"
+    fixtures = {item["type"] for item in _protocol_events()}
+    assert not emitted - fixtures, f"events with no protocol fixture: {sorted(emitted - fixtures)}"
+
+
 def test_testing_protocol_fixtures_are_valid_json_lines_with_known_shape():
-    lines = [json.loads(line) for line in (ROOT / "protocol" / "testing.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    lines = _protocol_events()
     assert len(lines) >= 5
-    assert all(item["dir"] == "event" and item["type"].startswith("testing_") and item["run_id"] == "run-1" for item in lines)
-    assert {item["type"] for item in lines} >= {"testing_started", "testing_step", "testing_finding", "testing_finished", "testing_upload"}
+    assert all(item["dir"] == "event" and isinstance(item["type"], str) for item in lines)
+    # Only the runner's own two lines name the run; the engine and explorer speak of a case or a step.
+    assert all("run_id" in item for item in lines if item["type"] in ("run_started", "run_finished"))
+    assert all("run_id" not in item for item in lines if item["type"] in ("case_started", "step_finished", "finding", "explore_loop"))
+    assert {item["type"] for item in lines} >= {"run_started", "step_finished", "step_retry", "finding", "run_finished", "run_stopped"}
 
 
 def test_cli_validate_reports_cases_and_refuses_bad_yaml(tmp_path, capsys):
@@ -34,13 +59,6 @@ def test_cli_upload_requires_token_in_environment(tmp_path, monkeypatch, capsys)
     monkeypatch.delenv("OPENSKYDIVE_BACKEND_TOKEN", raising=False)
     assert cli_main(["upload", "--queue", str(tmp_path), "--base-url", "https://backend.test"]) == 2
     assert "OPENSKYDIVE_BACKEND_TOKEN" in capsys.readouterr().err
-
-
-def test_cli_validate_accepts_the_shared_testing_protocol_examples():
-    # The protocol fixture file is JSONL; each line parses independently as JSON.
-    for line in (ROOT / "protocol" / "testing.jsonl").read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            assert isinstance(json.loads(line), dict)
 
 
 def test_sample_cases_parse():

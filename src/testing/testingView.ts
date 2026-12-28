@@ -111,10 +111,14 @@ export function describeTestingEvent(event: Record<string, unknown>): string {
       return `  ${event["passed"] === false ? "FAIL" : "PASS"} ${text("kind")}: ${text("message") || text("expected")}`;
     case "case_finished":
       return `Case ${text("status")}: ${text("summary")}`;
+    case "case_timeout":
+      return `Case ${text("case")} timed out${text("phase") ? ` during ${text("phase")}` : ""}`;
     case "explore_started":
       return `Exploring: ${text("goal") || text("charter")}`;
     case "brain_decision":
       return `Brain: ${text("kind")}`;
+    case "safety_refusal":
+      return `Refused: ${text("instruction")}${text("reason") ? ` (${text("reason")})` : ""}`;
     case "explore_loop": {
       const repeats = typeof event["repeats"] === "number" ? String(event["repeats"]) : text("repeats");
       return `Loop: ${text("instruction")} ×${repeats}`;
@@ -123,6 +127,8 @@ export function describeTestingEvent(event: Record<string, unknown>): string {
       return `Finding [${text("severity") || "medium"}]: ${text("title")}`;
     case "explore_finished":
       return `Exploration ${text("status")}: ${text("summary")}`;
+    case "explore_failed":
+      return `Exploration failed: ${text("reason")}`;
     case "run_finished":
       return `Run ${text("status")}: ${text("summary")}`;
     case "run_stopped":
