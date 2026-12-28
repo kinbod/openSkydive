@@ -54,6 +54,18 @@ class JudgeResult:
     visual: bool = False  # the judgement was made from the screenshot, not only from page text
 
 
+@dataclass(frozen=True)
+class HealSuggestion:
+    """A model's guess at what a step's missing target has become. It goes into the report for a person to keep or ignore;
+    it is never executed during the run."""
+
+    found: bool
+    locator: dict[str, Any] | None = None  # case YAML form, e.g. {"selector": "#x", "fallback": [{"role": "link", "name": "X"}]}
+    reason: str = ""
+    model_calls: int = 1
+    cost_usd: float = 0.0
+
+
 class BrowserApp(Protocol):
     """Real browser GUI operations. Implementations click/type through the real desktop."""
 

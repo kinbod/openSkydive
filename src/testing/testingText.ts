@@ -69,6 +69,10 @@ export interface TestingText {
   learnedKept: string;
   learnedRejected: string;
   replays: string;
+  useSuggested: string;
+  suggestedUsed: string;
+  wasNotFound: string;
+  suggested: string;
   start: string;
   stop: string;
   loadReport: string;
@@ -154,6 +158,10 @@ const EN: TestingText = {
   learnedKept: "Learned target kept in the case",
   learnedRejected: "Could not keep the learned target",
   replays: "Replays",
+  useSuggested: "Use suggested target",
+  suggestedUsed: "Suggested target written into the step",
+  wasNotFound: "was not found;",
+  suggested: "suggested",
   start: "Start test session",
   stop: "Stop test session",
   loadReport: "Load report JSON",
@@ -240,6 +248,10 @@ const ZH: TestingText = {
   learnedKept: "学习到的目标已写入用例",
   learnedRejected: "无法保留学习到的目标",
   replays: "回放",
+  useSuggested: "使用建议的目标",
+  suggestedUsed: "建议的目标已写入步骤",
+  wasNotFound: "没有找到；",
+  suggested: "建议改为",
   start: "开始测试会话",
   stop: "停止测试会话",
   loadReport: "载入报告 JSON",

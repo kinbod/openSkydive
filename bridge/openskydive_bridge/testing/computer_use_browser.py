@@ -728,6 +728,15 @@ class ComputerUseBrowser:
         except Exception:
             return []
 
+    def list_interactive_elements(self) -> list[dict[str, Any]]:
+        """What a person could operate on the page right now, for a heal suggestion to choose from."""
+        if self._cdp is None:
+            return []
+        try:
+            return page_recorder.parse_elements(self._cdp.evaluate(page_recorder.LIST))
+        except Exception:
+            return []
+
     # tree and state
     def _refresh(self, *, include_screenshot: bool = False) -> Observation:
         if self._app is None:

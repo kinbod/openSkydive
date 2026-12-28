@@ -145,6 +145,14 @@ is found (`result.ai.replayed: true`). When the page no longer has it, the model
 report says why the replay was skipped (`replay_error`). The instruction's safety check applies to the replay too,
 so a learned target never bypasses the risky-action policy.
 
+When a deterministic step (`click`, `type`, `select`, …) cannot find its target, the engine asks the model once,
+after the last retry: it lists the page's interactive elements (selector, role and name, through the same CDP
+channel) and asks which one the step most likely meant. The answer goes into the report as `result.heal`
+(`looked_for`, `suggested`, `reason`) and is **never executed during the run**; the step has failed and stays
+failed. The desktop report shows it with a **Use suggested target** button that writes the suggestion into the
+step. Only a selector from the page's own element list is accepted, so the model cannot invent one. This costs one
+model call per failed step with a missing target.
+
 ## Free exploration
 
 `Charter` contains `name`, `goal`, `startUrl`, `allowedOrigins` (defaults to the start URL's origin) and a
@@ -188,6 +196,9 @@ uploaded and lets the desktop retry offline.
   secret-looking case variables) before they are stored or uploaded. Screenshots are binary artifacts and cannot be
   scrubbed; use test data and keep the origin list tight. Screenshots are sent to the model only when **Send page
   screenshots to the model** is on.
+- The model also receives page text for `ai` steps, exploration and `aiVisual` checks, and, when a step's target is
+  missing, the page's interactive elements (selector, role and accessible name) to pick a suggested replacement.
+  Typed values are never sent or recorded, only their length.
 - Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
   Windows, process group on Unix).
 - openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)

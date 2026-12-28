@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
+from openskydive_bridge.testing.browser import ActorResult, ElementMatch, HealSuggestion, JudgeResult, Observation, PageState
 from openskydive_bridge.testing.case_engine import CaseRunner
 from openskydive_bridge.testing.case_model import (
     CaseValidationError,
@@ -156,6 +156,11 @@ class FakeBrowser:
         actions, self.page_actions = getattr(self, "page_actions", []), []
         return actions
 
+    # Interactive elements for heal suggestions; the real adapter lists them through CDP.
+    def list_interactive_elements(self):
+        self.calls.append(("list_interactive_elements",))
+        return [{"selector": "#login", "tag": "a", "role": "link", "name": "Login"}]
+
 
 class FakeActor:
     def __init__(self, *, act_ok=True, judge_passed=True, calls=1, cost=0.01):
@@ -165,6 +170,7 @@ class FakeActor:
         self.cost = cost
         self.acted: list[str] = []
         self.judged: list[str] = []
+        self.suggestions: list = []
 
     def act(self, instruction, observation, *, context=()):
         self.acted.append(instruction)
@@ -173,6 +179,10 @@ class FakeActor:
     def judge(self, instruction, observation):
         self.judged.append(instruction)
         return JudgeResult(passed=self.judge_passed, reason="looks right" if self.judge_passed else "wrong colour", model_calls=self.calls, cost_usd=self.cost)
+
+    def suggest_locator(self, request, observation, candidates):
+        self.suggestions.append(request)
+        return HealSuggestion(found=True, locator={"selector": "#login", "fallback": [{"role": "link", "name": "Login"}]}, reason="closest match", model_calls=self.calls, cost_usd=self.cost)
 
 
 SAMPLE = """
@@ -825,6 +835,65 @@ def test_ai_step_replay_does_not_hand_a_failed_click_to_the_model():
     assert outcome.report["status"] == "failed"
     assert "window closed" in outcome.steps[0]["error"]
     assert outcome.usage_calls == 0
+
+
+HEAL_CASE = "id: heal\nname: Heal\nsteps:\n  - id: c\n    action: click\n    target: { text: Log in }\n"
+
+
+def test_a_missing_target_gets_a_suggested_replacement_in_the_report_and_is_never_executed():
+    browser = FakeBrowser()
+    healer = FakeActor()
+    outcome = CaseRunner(browser, actor=FakeActor(), healer=healer).run(load_case(HEAL_CASE))
+    assert outcome.report["status"] == "failed"
+    step = outcome.steps[0]
+    assert step["result"]["locator"]["matched"] is None
+    assert step["result"]["heal"] == {
+        "found": True,
+        "looked_for": "text='Log in'",
+        "suggested": {"selector": "#login", "fallback": [{"role": "link", "name": "Login"}]},
+        "reason": "closest match",
+    }
+    # The model was shown what the step looked for and what the page offers; its pick was not clicked.
+    request = healer.suggestions[0]
+    assert request == {"action": "click", "title": "click", "target": "text='Log in'", "url": "https://app.test/"}
+    assert ("list_interactive_elements",) in browser.calls
+    assert not any(call[0] == "click" for call in browser.calls)
+    assert outcome.usage_calls == 1
+
+
+def test_heal_suggestion_needs_a_healer_and_a_browser_that_lists_elements_and_survives_errors():
+    # No healer: nothing is asked, nothing is recorded.
+    outcome = CaseRunner(FakeBrowser(), actor=FakeActor()).run(load_case(HEAL_CASE))
+    assert "heal" not in outcome.steps[0]["result"]
+
+    class NoLister(FakeBrowser):
+        list_interactive_elements = None
+
+    outcome = CaseRunner(NoLister(), actor=FakeActor(), healer=FakeActor()).run(load_case(HEAL_CASE))
+    assert "heal" not in outcome.steps[0]["result"]
+
+    class FailingHealer(FakeActor):
+        def suggest_locator(self, request, observation, candidates):
+            raise RuntimeError("no provider")
+
+    outcome = CaseRunner(FakeBrowser(), actor=FakeActor(), healer=FailingHealer()).run(load_case(HEAL_CASE))
+    assert outcome.steps[0]["result"]["heal"] == {"found": False, "looked_for": "text='Log in'", "reason": "RuntimeError: no provider"}
+    assert outcome.usage_calls == 0
+
+    # A step that failed for another reason (an assertion) is not a missing target.
+    assert_case = load_case("id: a\nname: A\nsteps:\n  - id: g\n    action: goto\n    url: https://app.test/\n  - id: s\n    action: assert\n    checks:\n      - visibleText: Not here\n")
+    outcome = CaseRunner(FakeBrowser(), actor=FakeActor(), healer=FakeActor()).run(assert_case)
+    assert outcome.report["status"] == "failed"
+    assert "heal" not in outcome.steps[1]["result"]
+
+
+def test_heal_suggestion_is_asked_once_after_the_last_retry():
+    healer = FakeActor()
+    case = load_case("id: heal\nname: Heal\nsteps:\n  - id: c\n    action: click\n    retries: 2\n    target: { text: Log in }\n")
+    outcome = CaseRunner(FakeBrowser(), actor=FakeActor(), healer=healer).run(case)
+    assert outcome.steps[0]["attempts"] == 3
+    assert len(healer.suggestions) == 1
+    assert outcome.usage_calls == 1
 
 
 def test_learned_is_only_allowed_on_ai_steps_and_round_trips():

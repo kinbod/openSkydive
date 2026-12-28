@@ -145,6 +145,7 @@ class CaseRunner:
         *,
         actor: AiActor | None = None,
         judge: Any | None = None,
+        healer: Any | None = None,
         artifacts: ArtifactSink | None = None,
         events: Callable[[dict[str, Any]], None] | None = None,
         policy: SessionPolicy | None = None,
@@ -155,6 +156,8 @@ class CaseRunner:
         self.actor = actor
         # A judge that can see the screenshot; without one, aiVisual checks fall back to the actor's text-only judgement.
         self.judge = judge
+        # Asked for a replacement target when a step's target is missing; the answer goes into the report only.
+        self.healer = healer
         self.artifacts = artifacts
         self.emit = events or (lambda _event: None)
         self.policy = policy
@@ -412,6 +415,7 @@ class CaseRunner:
             error_text = str(error)
             if isinstance(error, LocatorError):
                 result["locator"] = {"matched": None, "attempts": error.attempts}
+                result["target_missing"] = True
             return outcome("failed", error=error_text, usage_calls=calls, usage_cost=cost)
         except Exception as error:
             return outcome("failed", error=f"{type(error).__name__}: {error}", usage_calls=calls, usage_cost=cost)
@@ -426,8 +430,42 @@ class CaseRunner:
             outcome.report["attempts"] = attempts
             outcome.report["flaky"] = outcome.report["status"] != "failed" and attempts > 1
             if outcome.report["status"] != "failed" or attempts > step.retries:
+                if outcome.report["status"] == "failed" and outcome.report["result"].get("target_missing"):
+                    self._suggest_heal(step, outcome)
                 return outcome
             self.emit({"type": "step_retry", "case": case.id, "step": step.id, "attempt": attempts + 1, "error": outcome.report["error"]})
+
+    def _suggest_heal(self, step: Step, outcome: StepOutcome) -> None:
+        """After the last retry, ask once what the missing target may have become. The answer is recorded, never run."""
+        suggest = getattr(self.healer, "suggest_locator", None)
+        lister = getattr(self.browser, "list_interactive_elements", None)
+        if not callable(suggest) or not callable(lister):
+            return
+        result = outcome.report["result"]
+        looked_for = step.target.describe() if step.target is not None else ""
+        try:
+            observation = self.browser.observe()
+            suggestion = suggest(
+                {
+                    "action": step.action,
+                    "title": step.title,
+                    "target": looked_for,
+                    "url": observation.url,
+                },
+                observation,
+                lister(),
+            )
+        except Exception as error:
+            result["heal"] = {"found": False, "looked_for": looked_for, "reason": f"{type(error).__name__}: {error}"}
+            return
+        result["heal"] = {
+            "found": bool(suggestion.found),
+            "looked_for": looked_for,
+            "suggested": suggestion.locator,
+            "reason": suggestion.reason,
+        }
+        outcome.usage_calls += int(suggestion.model_calls)
+        outcome.usage_cost_usd = round(outcome.usage_cost_usd + float(suggestion.cost_usd), 6)
 
     def run(self, case: TestCase, *, variables: Mapping[str, str] | None = None, seq_start: int = 0) -> CaseOutcome:
         merged = {**{key: str(value) for key, value in case.variables.items()}, **{key: str(value) for key, value in (variables or {}).items()}}

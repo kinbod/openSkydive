@@ -464,6 +464,42 @@ describe("testing desktop view", () => {
     expect(loadProject(storage)[0]!.steps[0]!.learned).toBeUndefined();
   });
 
+  it("offers a suggested target for a step whose target was missing and writes it into the step", async () => {
+    saveProject([parseCaseYaml("id: heal\nname: Heal\nsteps:\n  - id: c\n    action: click\n    target: { text: 'Log in' }\n")], storage);
+    createTestingView(root, {
+      storage,
+      text: testingText("en"),
+      run: async () => ({
+        ok: true,
+        report: {
+          status: "failed",
+          steps: [
+            {
+              case_key: "heal",
+              step_id: "heal-c",
+              action: "click",
+              title: "click",
+              status: "failed",
+              result: { heal: { found: true, looked_for: "text='Log in'", suggested: { selector: "#login", fallback: [{ role: "link", name: "Login" }] }, reason: "renamed" } },
+            },
+          ],
+        },
+      }),
+    });
+    const start = [...root.querySelectorAll("button")].find((button) => button.textContent === "Start test session")!;
+    start.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(root.textContent).toContain("Heal › click: text='Log in' was not found; suggested selector='#login' (renamed)");
+    const use = [...root.querySelectorAll("button")].find((button) => button.textContent === "Use suggested target")!;
+    use.click();
+    const target = loadProject(storage)[0]!.steps[0]!.target!;
+    expect(target.kind).toBe("selector");
+    expect(target.value).toBe("#login");
+    expect(target.fallback[0]?.name).toBe("Login");
+    expect([...root.querySelectorAll("button")].some((button) => button.textContent === "Use suggested target")).toBe(false);
+  });
+
   it("can be previewed in Chinese", () => {
     saveProject([newTestCase("zh")], storage);
     createTestingView(root, { storage, text: testingText("zh-CN") });

@@ -45,6 +45,18 @@ export interface TestingUploadRequest {
   token: string;
 }
 
+export interface ReportStep {
+  case_key?: string;
+  step_id?: string;
+  action?: string;
+  title?: string;
+  status?: string;
+  result?: {
+    ai?: { replayed?: boolean; replay_error?: string; learned?: { target?: unknown } | null };
+    heal?: { found?: boolean; looked_for?: string; suggested?: unknown; reason?: string };
+  };
+}
+
 export interface ReportSummary {
   run_id?: string;
   mode?: string;
@@ -53,14 +65,7 @@ export interface ReportSummary {
   summary?: string;
   findings?: { title?: string; severity?: string; confidence?: number; url?: string; expected?: string; actual?: string; data?: { source?: string } }[];
   usage?: { model_calls?: number; cost_usd?: number };
-  steps?: {
-    case_key?: string;
-    step_id?: string;
-    action?: string;
-    title?: string;
-    status?: string;
-    result?: { ai?: { replayed?: boolean; replay_error?: string; learned?: { target?: unknown } | null } };
-  }[];
+  steps?: ReportStep[];
 }
 
 export interface TestingRunResult {
@@ -489,32 +494,62 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
       );
     }
     reportHost.append(el("h4", {}, [t.findings]), list);
-    // A passed ai step may have learned a deterministic target; the person decides whether to keep it in the case.
-    const learnedRows: HTMLElement[] = [];
-    for (const item of report.steps ?? []) {
-      const target = item.result?.ai?.learned?.target;
-      if (item.status !== "passed" || item.action !== "ai" || target === undefined || target === null) continue;
+    // A passed ai step may have learned a deterministic target, and a step whose target went missing may have a
+    // suggested replacement; in both cases the person decides whether it goes into the case.
+    const ownerStep = (item: ReportStep): { owner: TestCase; at: number; stepId: string } | null => {
       const owner = cases.find((item_case) => item_case.id === item.case_key);
-      if (owner === undefined) continue;
-      const stepId = (item.step_id ?? "").startsWith(`${owner.id}-`) ? (item.step_id ?? "").slice(owner.id.length + 1) : item.step_id;
+      if (owner === undefined) return null;
+      const stepId = (item.step_id ?? "").startsWith(`${owner.id}-`) ? (item.step_id ?? "").slice(owner.id.length + 1) : item.step_id ?? "";
       const at = owner.steps.findIndex((step) => step.id === stepId);
-      if (at < 0 || owner.steps[at]!.learned !== undefined) continue;
-      const keep = el("button", { type: "button" }, [t.keepLearned]);
-      keep.addEventListener("click", () => {
-        try {
-          const next = [...owner.steps];
-          next[at] = { ...next[at]!, learned: { target: locatorFromRaw(target, "learned.target") } };
-          updateCase({ ...owner, steps: next });
-          setStatus(t.learnedKept);
-        } catch (error) {
-          setStatus(`${t.learnedRejected}: ${(error as Error).message}`);
-        }
+      return at < 0 ? null : { owner, at, stepId };
+    };
+    const suggestions: HTMLElement[] = [];
+    for (const item of report.steps ?? []) {
+      const place = ownerStep(item);
+      if (place === null) continue;
+      const { owner, at, stepId } = place;
+      const label = `${owner.name || owner.id} › ${item.title || stepId}`;
+      const learned = item.status === "passed" && item.action === "ai" ? item.result?.ai?.learned?.target : undefined;
+      if (learned !== undefined && learned !== null && owner.steps[at]!.learned === undefined) {
+        const keep = el("button", { type: "button" }, [t.keepLearned]);
+        keep.addEventListener("click", () => {
+          try {
+            const next = [...owner.steps];
+            next[at] = { ...next[at]!, learned: { target: locatorFromRaw(learned, "learned.target") } };
+            updateCase({ ...owner, steps: next });
+            setStatus(t.learnedKept);
+          } catch (error) {
+            setStatus(`${t.learnedRejected}: ${(error as Error).message}`);
+          }
+          renderReport();
+        });
+        suggestions.push(el("li", {}, [label, keep]));
+        continue;
+      }
+      const heal = item.status === "failed" ? item.result?.heal : undefined;
+      if (heal?.found !== true || heal.suggested === undefined || heal.suggested === null) continue;
+      let suggested: Locator;
+      try {
+        suggested = locatorFromRaw(heal.suggested, "heal.suggested");
+      } catch {
+        continue;
+      }
+      const current = owner.steps[at]!.target;
+      if (current !== undefined && current.kind === suggested.kind && current.value === suggested.value) continue;
+      const use = el("button", { type: "button" }, [t.useSuggested]);
+      use.addEventListener("click", () => {
+        const next = [...owner.steps];
+        next[at] = { ...next[at]!, target: suggested };
+        updateCase({ ...owner, steps: next });
+        setStatus(t.suggestedUsed);
         renderReport();
       });
-      learnedRows.push(el("li", {}, [`${owner.name || owner.id} › ${item.title || stepId}`, keep]));
+      suggestions.push(
+        el("li", {}, [`${label}: ${heal.looked_for ?? ""} ${t.wasNotFound} ${t.suggested} ${describeLocator(suggested)}${heal.reason ? ` (${heal.reason})` : ""}`, use]),
+      );
     }
-    if (learnedRows.length > 0) {
-      reportHost.append(el("h4", {}, [t.learnedTitle]), el("ul", { class: "testing-learned" }, learnedRows));
+    if (suggestions.length > 0) {
+      reportHost.append(el("h4", {}, [t.learnedTitle]), el("ul", { class: "testing-learned" }, suggestions));
     }
     if (deps.upload !== undefined && report !== null) {
       const upload = el("button", { type: "button" }, [t.upload]);

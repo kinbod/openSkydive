@@ -132,13 +132,13 @@ def run_session(
 
             actor_factory = lambda environment: BridgeAgentActor(environment)
         actor = actor_factory(env)
-        brain = None
-        if mode in ("explore", "mixed"):
-            if brain_factory is None:
-                from .actor import ChatCompletionsBrain
+        # The brain plans exploration and, in every mode, suggests a replacement when a step's target is missing.
+        # Constructing it costs nothing; it is only called when needed.
+        if brain_factory is None:
+            from .actor import ChatCompletionsBrain
 
-                brain_factory = lambda environment: ChatCompletionsBrain(environment)
-            brain = brain_factory(env)
+            brain_factory = lambda environment: ChatCompletionsBrain(environment)
+        brain = brain_factory(env)
     except Exception as error:
         detail = redactor.scrub(f"{type(error).__name__}: {error}")
         report = scrub_report(builder.set_artifacts(store.manifest()).build(status="failed", summary=detail), redactor)
@@ -166,7 +166,7 @@ def run_session(
             if cases:
                 # With screenshots enabled, a brain that can judge from the image takes aiVisual checks; otherwise the actor's text-only judge does.
                 judge = brain if send_screenshots and brain is not None and callable(getattr(brain, "judge", None)) else None
-                runner = CaseRunner(browser, actor=actor, judge=judge, artifacts=store, events=events, policy=policy)
+                runner = CaseRunner(browser, actor=actor, judge=judge, healer=brain, artifacts=store, events=events, policy=policy)
                 outcomes, _steps = runner.run_many(cases)
                 builder.add_cases(outcomes)
             if mode in ("explore", "mixed"):

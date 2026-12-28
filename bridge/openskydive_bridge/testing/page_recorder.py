@@ -3,8 +3,11 @@
 The desktop agent drives the browser through the real GUI, so the engine cannot see which element it used.
 The page itself can: the listener records every click, key and input the page received while an ai step ran,
 with a stable selector, role and name for the element an event landed on. Typed text is never kept, only the
-length of the field's value. The report shows these actions, and a passed step's first click becomes a locator
+length of the field's value. The report shows these actions, and a passed step's only click becomes a locator
 the person can keep in the case.
+
+The same selector/role/name logic lists the page's interactive elements, which is what a heal suggestion is
+chosen from when a deterministic step cannot find its target.
 """
 
 from __future__ import annotations
@@ -12,18 +15,8 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-INSTALL = r"""
-(() => {
-  const KEY = '__openskydiveRecords';
-  if (window.__openskydiveRecorder) {
-    window.__openskydiveRecorder.length = 0;
-    try { sessionStorage.removeItem(KEY); } catch (e) {}
-    return 'reset';
-  }
-  const records = [];
-  // Kept in sessionStorage too, so a click that navigates away is still recorded when the next document is asked.
-  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(records)); } catch (e) {} };
-  const push = (record) => { records.push(record); keep(); };
+# Shared by the recorder and the element list: a stable selector, an ARIA role and an accessible name for an element.
+_HELPERS = r"""
   const unique = (s) => document.querySelectorAll(s).length === 1;
   const describe = (el) => {
     for (const attr of ['data-testid', 'id', 'name', 'aria-label', 'placeholder']) {
@@ -62,24 +55,39 @@ INSTALL = r"""
     const text = (el.textContent || '').trim();
     return text.length > 80 ? text.slice(0, 80) : text;
   };
-  const element = (e) => (e.target instanceof Element ? e.target : null);
   const where = (el) => ({selector: describe(el), tag: el.tagName.toLowerCase(), role: role(el), name: name(el)});
-  document.addEventListener('click', (e) => {
-    const el = element(e);
-    if (el) push({kind: 'click', ...where(el)});
-  }, true);
-  document.addEventListener('input', (e) => {
-    const el = element(e);
-    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length)});
-  }, true);
-  document.addEventListener('keydown', (e) => {
-    if (e.key.length !== 1) push({kind: 'press', key: e.key});
-  }, true);
-  window.__openskydiveRecorder = records;
-  try { sessionStorage.removeItem(KEY); } catch (e) {}
-  return 'installed';
-})()
 """
+
+INSTALL = (
+    "(() => {"
+    + "\n  const KEY = '__openskydiveRecords';"
+    + "\n  if (window.__openskydiveRecorder) {"
+    + "\n    window.__openskydiveRecorder.length = 0;"
+    + "\n    try { sessionStorage.removeItem(KEY); } catch (e) {}"
+    + "\n    return 'reset';"
+    + "\n  }"
+    + "\n  const records = [];"
+    + "\n  // Kept in sessionStorage too, so a click that navigates away is still recorded when the next document is asked."
+    + "\n  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(records)); } catch (e) {} };"
+    + "\n  const push = (record) => { records.push(record); keep(); };"
+    + _HELPERS
+    + "\n  const element = (e) => (e.target instanceof Element ? e.target : null);"
+    + "\n  document.addEventListener('click', (e) => {"
+    + "\n    const el = element(e);"
+    + "\n    if (el) push({kind: 'click', ...where(el)});"
+    + "\n  }, true);"
+    + "\n  document.addEventListener('input', (e) => {"
+    + "\n    const el = element(e);"
+    + "\n    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length)});"
+    + "\n  }, true);"
+    + "\n  document.addEventListener('keydown', (e) => {"
+    + "\n    if (e.key.length !== 1) push({kind: 'press', key: e.key});"
+    + "\n  }, true);"
+    + "\n  window.__openskydiveRecorder = records;"
+    + "\n  try { sessionStorage.removeItem(KEY); } catch (e) {}"
+    + "\n  return 'installed';"
+    + "\n})()"
+)
 
 TAKE = r"""
 (() => {
@@ -94,6 +102,26 @@ TAKE = r"""
   return JSON.stringify(taken);
 })()
 """
+
+# Every element a person could operate, with the same selector/role/name the recorder gives a click.
+LIST = (
+    "(() => { /* __openskydiveListInteractive */"
+    + _HELPERS
+    + "\n  const interactive = 'a, button, input, select, textarea, summary, [role], [tabindex], [onclick]';"
+    + "\n  const seen = new Set();"
+    + "\n  const out = [];"
+    + "\n  for (const el of document.querySelectorAll(interactive)) {"
+    + "\n    if (out.length >= 200) break;"
+    + "\n    const rect = el.getBoundingClientRect();"
+    + "\n    if (rect.width === 0 || rect.height === 0 || el.disabled) continue;"
+    + "\n    const item = where(el);"
+    + "\n    if (!item.selector || seen.has(item.selector)) continue;"
+    + "\n    seen.add(item.selector);"
+    + "\n    out.push(item);"
+    + "\n  }"
+    + "\n  return JSON.stringify(out);"
+    + "\n})()"
+)
 
 
 def merge(records: Any) -> list[dict[str, Any]]:
@@ -124,3 +152,13 @@ def parse(raw: Any) -> list[dict[str, Any]]:
         except ValueError:
             return []
     return merge(raw)
+
+
+def parse_elements(raw: Any) -> list[dict[str, Any]]:
+    """Interactive elements as the adapter got them; anything without a selector is dropped."""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    return [dict(item) for item in raw if isinstance(item, Mapping) and item.get("selector")] if isinstance(raw, list) else []
