@@ -66,8 +66,8 @@ class FakeApp:
         return SimpleNamespace(text=self.computer.tree())
 
     def press_key(self, key, **kwargs):
-        self.calls.append(("press_key", key))
-        self.computer.events.append(("press_key", key))
+        self.calls.append(("press_key", key, kwargs.get("window")))
+        self.computer.events.append(("press_key", key, kwargs.get("window")))
 
     def type_text(self, text, **kwargs):
         self.calls.append(("type_text", text))
@@ -204,16 +204,16 @@ def test_real_browser_adapter_uses_tree_and_gui_inputs():
         adapter.type_text("new value")
         assert ("type_text", "new value") in computer._app.calls
         adapter.press("enter")
-        assert ("press_key", "enter") in computer._app.calls
+        assert ("press_key", "enter", 0) in computer._app.calls
         adapter.scroll("down", 1000)
         assert ("scroll", "down", 2.0) in computer._app.calls
         adapter.wait(0.0)
         adapter.refresh()
 
         adapter.goto("https://app.test/login")
-        assert ("press_key", "ctrl+l") in computer._app.calls
+        assert ("press_key", "ctrl+l", 0) in computer._app.calls
         assert ("type_text", "https://app.test/login") in computer._app.calls
-        assert ("press_key", "enter") in computer._app.calls
+        assert ("press_key", "enter", 0) in computer._app.calls
 
         selector = adapter.find_selector("#submit")
         assert selector is not None and selector.matched_kind == "selector"
@@ -660,6 +660,41 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         ]
         assert adapter.take_recorded_actions() == []
         assert any("__openskydiveRecorder" in expression for expression in adapter._cdp.expressions)
+    finally:
+        adapter.close()
+
+
+def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
+    class PointCdp(BrowserCdp):
+        def evaluate(self, expression):
+            return "#new" if "elementFromPoint" in expression else None
+
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._cdp = PointCdp(0)
+    found = adapter.point(0.05, 0.35)
+    assert found.selector == "#new", found
+    assert found.point == (0.05, 0.35)
+
+    # Without a page to ask, the point is still a point: nothing is invented for it.
+    blind = ComputerUseBrowser(browser="chrome", profile="fresh")
+    assert blind.point(0.5, 0.5).selector is None
+
+
+def test_every_key_names_the_window_it_is_sent_to():
+    # The driver sends a key to the window an observation delivered. An app-wide press is refused with "this App has
+    # no delivered input context" before any click, and a `press` or `refresh` step is often the first input a
+    # session sends -- so every key the adapter sends names this browser's window.
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=lambda: computer, launcher=lambda command: FakeProcess(),
+    )
+    adapter.start()
+    try:
+        adapter.press("ArrowLeft")
+        adapter.refresh()
+        sent = [call for call in computer._app.calls if call[0] == "press_key"]
+        assert sent and all(call[2] == 0 for call in sent), sent
     finally:
         adapter.close()
 

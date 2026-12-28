@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -410,6 +410,17 @@ class BrowserCdp:
         if isinstance(value, dict) and value.get("w") and value.get("h"):
             return float(value["w"]), float(value["h"]), float(value.get("dpr") or 1)
         return None
+
+    def point_target(self, x: float, y: float) -> str | None:
+        """The recorder's selector for whatever the page has at a normalized point, or None without one."""
+        expression = (
+            "p => { const e = document.elementFromPoint(p[0] * innerWidth, p[1] * innerHeight); "
+            "if (!e || e === document.documentElement || e === document.body) return null; "
+            + page_recorder.DESCRIBE
+            + "return describe(e); }"
+        )
+        value = self.evaluate(f"(({expression}))({json.dumps([x, y])})")
+        return value if isinstance(value, str) and value else None
 
     def page_state(self) -> tuple[str, str]:
         value = self.evaluate("({url: location.href, title: document.title})")
@@ -888,7 +899,17 @@ class ComputerUseBrowser:
         return ElementMatch(point=(max(0.0, min(1.0, x)), max(0.0, min(1.0, y))), description=description, matched_kind="visual")
 
     def point(self, x: float, y: float) -> ElementMatch:
-        return ElementMatch(point=(x, y), description=f"point {x:.3f},{y:.3f}", matched_kind="point")
+        match = ElementMatch(point=(x, y), description=f"point {x:.3f},{y:.3f}", matched_kind="point")
+        # A click at a point still lands on a control, and coverage can only count what it can name: ask the page
+        # what is there, the same way the element list describes it.
+        if self._cdp is not None:
+            try:
+                named = self._cdp.point_target(x, y)
+            except Exception:
+                named = None
+            if named:
+                match = replace(match, selector=named)
+        return match
 
     # actions
     def _address_key(self) -> str:
@@ -909,9 +930,9 @@ class ComputerUseBrowser:
                 return
         app = self._require_app()
         with self._quiet():
-            app.press_key(self._address_key())
-            app.type_text(url)
-            app.press_key("enter")
+            app.press_key(self._address_key(), window=0)
+            app.type_text(url, window=0)
+            app.press_key("enter", window=0)
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
             time.sleep(0.4)
@@ -929,7 +950,7 @@ class ComputerUseBrowser:
     def refresh(self) -> None:
         app = self._require_app()
         with self._quiet():
-            app.press_key("f5" if sys.platform == "win32" else "cmd+r" if sys.platform == "darwin" else "ctrl+r")
+            app.press_key("f5" if sys.platform == "win32" else "cmd+r" if sys.platform == "darwin" else "ctrl+r", window=0)
         time.sleep(0.8)
         self._refresh()
 
@@ -1012,7 +1033,9 @@ class ComputerUseBrowser:
     def press(self, key: str) -> None:
         app = self._require_app()
         with self._quiet():
-            app.press_key(key)
+            # Named, like typing: the driver sends a key to the window an observation delivered, and an app-wide
+            # press before any click has no such window and refuses.
+            app.press_key(key, window=0)
         time.sleep(0.2)
         self._refresh()
 
@@ -1029,8 +1052,8 @@ class ComputerUseBrowser:
         self.click(match)
         # Best effort for native HTML selects: type the option's text and confirm with Enter.
         with self._quiet():
-            app.type_text(value)
-            app.press_key("enter")
+            app.type_text(value, window=0)
+            app.press_key("enter", window=0)
         time.sleep(0.2)
         self._refresh()
 
