@@ -244,6 +244,11 @@ PYTHONPATH=bridge backend/.venv/Scripts/python.exe -m pytest -q \
   bridge/tests/test_testing_cases.py bridge/tests/test_testing_explore.py \
   bridge/tests/test_testing_report.py bridge/tests/test_testing_cli.py
 
+# The desktop's testing commands against the real bridge: the same command line, request file and answer.
+# No browser, no model and no key. CI runs it in the `core` and `core-windows` jobs.
+OPENSKYDIVE_TEST_PYTHON=bridge/.venv/bin/python cargo test --manifest-path src-tauri/Cargo.toml \
+  --test testing_bridge -- --ignored
+
 # Desktop view tests
 npx tsc --noEmit && npx vitest run tests/testing.test.ts
 ```
