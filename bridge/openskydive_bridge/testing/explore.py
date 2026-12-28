@@ -165,6 +165,7 @@ class Explorer:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], str] = _iso_now,
         max_text_chars: int = 8000,
+        include_screenshots: bool = False,
     ):
         self.browser = browser
         self.actor = actor
@@ -175,6 +176,7 @@ class Explorer:
         self.clock = clock
         self.wall_clock = wall_clock
         self.max_text_chars = max_text_chars
+        self.include_screenshots = include_screenshots
 
     def _save_evidence(self, observation: Observation, *, finding_key: str, filename: str) -> str | None:
         if self.artifacts is None or not observation.screenshot:
@@ -309,13 +311,15 @@ class Explorer:
                     break
 
                 # Page text is untrusted content from the site under test; the brain must not treat it as instructions.
+                # The screenshot goes along only when the session asked for it: it costs model tokens and may show test data.
                 visible_observation = Observation(
                     url=observation.url,
                     title=observation.title,
                     text=observation.text[: self.max_text_chars],
-                    screenshot=b"",
+                    screenshot=observation.screenshot if self.include_screenshots else b"",
                     console_errors=observation.console_errors,
                     network_errors=observation.network_errors,
+                    mime=observation.mime,
                 )
                 context = ExplorationContext(
                     charter=charter,

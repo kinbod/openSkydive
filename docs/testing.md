@@ -138,6 +138,11 @@ failures as non-fatal.
 Page text is passed to the brain as observation data, not instructions. Safety checks belong in the bridge
 and adapter; an exploratory agent cannot bypass them by reading page content.
 
+By default the brain and the `aiVisual` judge work from page text only. With **Send page screenshots to the
+model** enabled in the session settings (`sendScreenshots`), the brain also receives the screenshot, and
+`aiVisual` checks are judged from the screenshot by the same OpenAI-compatible model; each `aiVisual`
+assertion in the report says whether it was judged from the `screenshot` or from `text only`.
+
 ## Report and backend
 
 Run reports contain the fields accepted by `PUT /api/v1/runs/{run_id}`: `mode` (`cases`/`explore`/`mixed`),
@@ -156,7 +161,8 @@ uploaded and lets the desktop retry offline.
   explore decisions are checked the same way. `gate.py` stays in force for AI agent tool calls.
 - Reports, queued files and live progress events are scrubbed with `redact.py` (model keys, the backend token and
   secret-looking case variables) before they are stored or uploaded. Screenshots are binary artifacts and cannot be
-  scrubbed; use test data and keep the origin list tight.
+  scrubbed; use test data and keep the origin list tight. Screenshots are sent to the model only when **Send page
+  screenshots to the model** is on.
 - Only one testing session runs at a time; Stop terminates the runner process tree and its browser (Job Object on
   Windows, process group on Unix).
 - openSkydive's existing safety modules (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`, `redact.py`)

@@ -109,6 +109,7 @@ class CaseRunner:
         browser: BrowserApp,
         *,
         actor: AiActor | None = None,
+        judge: Any | None = None,
         artifacts: ArtifactSink | None = None,
         events: Callable[[dict[str, Any]], None] | None = None,
         policy: SessionPolicy | None = None,
@@ -117,6 +118,8 @@ class CaseRunner:
     ):
         self.browser = browser
         self.actor = actor
+        # A judge that can see the screenshot; without one, aiVisual checks fall back to the actor's text-only judgement.
+        self.judge = judge
         self.artifacts = artifacts
         self.emit = events or (lambda _event: None)
         self.policy = policy
@@ -178,19 +181,20 @@ class CaseRunner:
                     message = str(error)
                 expected = check.value
             elif kind == "aiVisual":
-                if self.actor is None:
+                judge = self.judge if self.judge is not None else self.actor
+                if judge is None:
                     passed = False
                     actual_out = "no AI actor configured"
                     message = "aiVisual: no AI actor configured"
                     expected = check.value
                 else:
-                    judged = self.actor.judge(str(check.value), observation)
+                    judged = judge.judge(str(check.value), observation)
                     calls += judged.model_calls
                     cost += judged.cost_usd
                     passed = judged.passed
                     actual_out = judged.reason
                     expected = check.value
-                    message = f"aiVisual: {judged.reason}" if judged.reason else "aiVisual check"
+                    message = f"aiVisual ({'screenshot' if judged.visual else 'text only'}): {judged.reason}" if judged.reason else "aiVisual check"
             else:  # pragma: no cover - validation rejects unknown kinds
                 passed = False
                 actual_out = None

@@ -378,6 +378,28 @@ describe("testing desktop view", () => {
     expect(root.textContent).toContain("Stopping…");
   });
 
+  it("sends page screenshots to the model only when the switch is on", async () => {
+    saveProject([newTestCase("shots")], storage);
+    const captured: { request?: TestingRunRequest } = {};
+    createTestingView(root, {
+      storage,
+      text: testingText("en"),
+      run: async (request) => {
+        captured.request = request;
+      },
+    });
+    const label = [...root.querySelectorAll("label.testing-inline")].find((item) => item.textContent?.includes("Send page screenshots"))!;
+    const toggle = label.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change"));
+    expect(loadSession(storage).sendScreenshots).toBe(true);
+    const start = [...root.querySelectorAll("button")].find((button) => button.textContent === "Start test session")!;
+    start.click();
+    await Promise.resolve();
+    expect(captured.request?.session.sendScreenshots).toBe(true);
+  });
+
   it("can be previewed in Chinese", () => {
     saveProject([newTestCase("zh")], storage);
     createTestingView(root, { storage, text: testingText("zh-CN") });

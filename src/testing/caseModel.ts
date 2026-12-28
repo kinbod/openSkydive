@@ -85,6 +85,8 @@ export interface SessionConfig {
   backendUrl: string;
   upload: boolean;
   allowRisky: boolean;
+  /** Send page screenshots to the model for exploration and aiVisual checks; costs tokens and can show test data. */
+  sendScreenshots: boolean;
 }
 
 export const ACTIONS: readonly Action[] = ["goto", "click", "type", "press", "wait", "scroll", "select", "upload", "download", "refresh", "ai", "assert", "fixture"];
@@ -154,6 +156,7 @@ export function defaultSession(): SessionConfig {
     backendUrl: "http://127.0.0.1:8080",
     upload: true,
     allowRisky: false,
+    sendScreenshots: false,
   };
 }
 

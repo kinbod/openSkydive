@@ -104,6 +104,8 @@ def run_session(
                 origin_set.add(origin)
     allow_risky = bool(session.get("allowRisky", session.get("allow_risky", False)))
     policy = SessionPolicy(allowed_origins=tuple(sorted(origin_set)), allow_risky=allow_risky, redactor=redactor)
+    # Screenshots go to the model only when the person asked: they cost tokens and can show test data.
+    send_screenshots = bool(session.get("sendScreenshots", session.get("send_screenshots", False)))
 
     builder = ReportBuilder(
         run_id=run_id,
@@ -162,12 +164,14 @@ def run_session(
             browser = stack.enter_context(browser)
         try:
             if cases:
-                runner = CaseRunner(browser, actor=actor, artifacts=store, events=events, policy=policy)
+                # With screenshots enabled, a brain that can judge from the image takes aiVisual checks; otherwise the actor's text-only judge does.
+                judge = brain if send_screenshots and brain is not None and callable(getattr(brain, "judge", None)) else None
+                runner = CaseRunner(browser, actor=actor, judge=judge, artifacts=store, events=events, policy=policy)
                 outcomes, _steps = runner.run_many(cases)
                 builder.add_cases(outcomes)
             if mode in ("explore", "mixed"):
                 charter = _session_charter(session)
-                explorer = Explorer(browser, actor, brain, artifacts=store, events=events, policy=policy)
+                explorer = Explorer(browser, actor, brain, artifacts=store, events=events, policy=policy, include_screenshots=send_screenshots)
                 result = explorer.run(charter)
                 builder.add_exploration(result)
             builder.set_artifacts(store.manifest())

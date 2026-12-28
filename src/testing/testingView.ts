@@ -682,6 +682,10 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
     risky.checked = session.allowRisky;
     risky.addEventListener("change", () => setSession({ allowRisky: risky.checked }));
     panel.append(el("label", { class: "testing-inline" }, [risky, t.allowRisky]));
+    const screenshots = el("input", { type: "checkbox" });
+    screenshots.checked = session.sendScreenshots;
+    screenshots.addEventListener("change", () => setSession({ sendScreenshots: screenshots.checked }));
+    panel.append(el("label", { class: "testing-inline" }, [screenshots, t.sendScreenshots]));
 
     const start = el("button", { type: "button", class: "testing-start" }, [t.start]);
     start.addEventListener("click", async () => {

@@ -51,6 +51,7 @@ class JudgeResult:
     reason: str = ""
     model_calls: int = 1
     cost_usd: float = 0.0
+    visual: bool = False  # the judgement was made from the screenshot, not only from page text
 
 
 class BrowserApp(Protocol):

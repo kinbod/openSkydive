@@ -255,3 +255,14 @@ def test_exploration_respects_time_and_model_call_budgets():
     assert result2.stop_reason == "max_model_calls"
     assert len(result2.steps) == 1
     assert result2.usage["model_calls"] == 6  # the overshooting call is still recorded
+
+
+def test_brain_sees_the_screenshot_only_when_the_explorer_is_asked_to_send_it():
+    def run(**options):
+        browser = ExploreBrowser()
+        brain = ScriptedBrain([BrainDecision.finish("done")])
+        Explorer(browser, ScriptedActor(browser), brain, **options).run(charter())
+        return brain.contexts[0].observation.screenshot
+
+    assert run() == b""
+    assert run(include_screenshots=True) == b"\x89PNG\r\n\x1a\nshot"

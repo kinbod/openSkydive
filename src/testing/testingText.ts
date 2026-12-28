@@ -62,6 +62,7 @@ export interface TestingText {
   backendToken: string;
   upload: string;
   allowRisky: string;
+  sendScreenshots: string;
   start: string;
   stop: string;
   loadReport: string;
@@ -140,6 +141,7 @@ const EN: TestingText = {
   backendToken: "Project token",
   upload: "Upload results to backend",
   allowRisky: "Allow risky actions (send, delete, pay, submit)",
+  sendScreenshots: "Send page screenshots to the model (costs more tokens)",
   start: "Start test session",
   stop: "Stop test session",
   loadReport: "Load report JSON",
@@ -219,6 +221,7 @@ const ZH: TestingText = {
   backendToken: "项目 Token",
   upload: "上传结果到后端",
   allowRisky: "允许风险操作（发送、删除、支付、提交）",
+  sendScreenshots: "把页面截图发给模型（消耗更多 token）",
   start: "开始测试会话",
   stop: "停止测试会话",
   loadReport: "载入报告 JSON",

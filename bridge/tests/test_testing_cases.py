@@ -705,3 +705,24 @@ def test_step_retries_validation():
         load_case("id: r\nname: R\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: -1\n")
     with pytest.raises(CaseValidationError, match="retries"):
         load_case("id: r\nname: R\nsteps:\n  - id: a\n    action: goto\n    url: /\n    retries: many\n")
+
+
+def test_ai_visual_check_uses_a_vision_judge_when_one_is_configured():
+    class VisionJudge:
+        def __init__(self):
+            self.seen: list[tuple[str, bytes]] = []
+
+        def judge(self, instruction, observation):
+            self.seen.append((instruction, observation.screenshot))
+            return JudgeResult(passed=True, reason="the button is green", visual=True)
+
+    case = load_case("id: v\nname: V\nsteps:\n  - id: look\n    action: assert\n    checks:\n      - aiVisual: the button is green\n")
+    browser = FakeBrowser(screenshot=b"\x89PNG\r\n\x1a\nshot")
+    judge = VisionJudge()
+    outcome = CaseRunner(browser, actor=FakeActor(), judge=judge).run(case)
+    assert outcome.report["status"] == "passed"
+    assert judge.seen == [("the button is green", b"\x89PNG\r\n\x1a\nshot")]
+    assert outcome.steps[0]["assertions"][0]["message"] == "aiVisual (screenshot): the button is green"
+
+    outcome = CaseRunner(browser, actor=FakeActor()).run(case)
+    assert outcome.steps[0]["assertions"][0]["message"] == "aiVisual (text only): looks right"
