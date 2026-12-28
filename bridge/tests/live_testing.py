@@ -58,8 +58,10 @@ CONTROLS = {"#docs", "#user", "#pass", "#go"}
 def _driver_ready() -> bool:
     """Whether the built native driver is here: the checkout's own environment does not build it."""
     try:
-        from computer_use_engine.paths import native_driver
-
+        try:
+            from computer_use.paths import native_driver  # the name the installed package answers to
+        except ModuleNotFoundError:
+            from computer_use_engine.paths import native_driver  # the name inside its own checkout
         return Path(native_driver()["command"]).exists()
     except Exception:
         return False

@@ -664,6 +664,26 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         adapter.close()
 
 
+def test_a_viewport_point_is_scaled_into_the_window_image():
+    # Measured on a 200% display: a 2112x1532 window image over a 1087x765 CSS viewport. The page was asked to
+    # report where each image point landed, and these are the pairs it answered with.
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._size = (2112, 1532)
+    for page, measured in [((52, 24), (100, 100)), ((796, 609), (1500, 1200)), ((1086, 764), (2046, 1492))]:
+        found = adapter._image_point(
+            ElementMatch(point=(0.0, 0.0), rect={"x": float(page[0]), "y": float(page[1]), "innerW": 1087, "innerH": 765})
+        )
+        assert abs(found[0] - measured[0]) <= 3 and abs(found[1] - measured[1]) <= 3, f"page {page} -> {found}, measured {measured}"
+
+
+def test_a_viewport_point_on_a_plain_display_stays_where_it_was():
+    # At 100% the content area is the viewport: no scaling, and the same answer the adapter always gave.
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    adapter._size = (1151, 803)
+    found = adapter._image_point(ElementMatch(point=(0.0, 0.0), rect={"x": 24.4, "y": 17.0, "innerW": 1087, "innerH": 765}))
+    assert found == (24, 17)
+
+
 def test_a_visual_locator_without_a_visual_model_names_the_missing_piece():
     adapter = ComputerUseBrowser(
         browser="chrome",

@@ -38,7 +38,9 @@ accessibility tree and click/type through real input, `selector` uses an optiona
 the element's viewport coordinates (then a real GUI click), and `visual` needs an injected `visual_locator`
 callback. The shipped runner wires none: a visual target then fails with the reason in the step's locator attempts
 (rather than as a button nobody looked for), and the case editor says a visual target needs the local locate model,
-so a fallback locator is what makes such a step work today. File inputs can be set through read-only CDP
+so a fallback locator is what makes such a step work today. The viewport point is scaled into the window image
+before the click, because the image arrives in device pixels while the page reports CSS ones: on a 200% display that
+is a factor of two, and the mapping was measured from a real page rather than assumed. File inputs can be set through read-only CDP
 when the step uses a `selector` locator; native file pickers otherwise raise a clear error. Downloads are picked
 from the test profile's `Downloads` folder. `BridgeAgentActor` runs the configured openSkydive agent with a Gate
 policy that refuses steps needing confirmation in automated mode; `ChatCompletionsBrain` talks to an

@@ -932,14 +932,16 @@ class ComputerUseBrowser:
     def _image_point(self, match: ElementMatch) -> tuple[int, int]:
         width, height = self._size
         rect = match.rect or {}
+        content_w, content_h = max(1, width - 64), max(1, height - 38)
         if rect.get("innerW") and rect.get("innerH"):
             # Delivered window images carry 64/38 px ruler margins; the page viewport sits inside that content area.
-            content_w, content_h = max(1, width - 64), max(1, height - 38)
+            # The image is in device pixels and the page reports CSS pixels, so the point scales by their ratio: on a
+            # 200% display, adding the page's numbers to an image offset lands hundreds of pixels from the element.
             inner_w, inner_h = float(rect["innerW"]), float(rect["innerH"])
-            offset_x = max(0.0, (content_w - inner_w) / 2)
-            offset_y = max(0.0, content_h - inner_h)
-            return round(float(rect.get("x") or 0) + offset_x), round(float(rect.get("y") or 0) + offset_y)
-        content_w, content_h = max(1, width - 64), max(1, height - 38)
+            scale = content_w / inner_w if inner_w > 0 else 1.0
+            left = max(0.0, (content_w - inner_w * scale) / 2)
+            top = max(0.0, content_h - inner_h * scale)
+            return round(float(rect.get("x") or 0) * scale + left), round(float(rect.get("y") or 0) * scale + top)
         x, y = match.point
         return round(x * content_w), round(y * content_h)
 
