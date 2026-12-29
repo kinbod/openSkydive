@@ -346,9 +346,10 @@ cargo run --manifest-path src-tauri/Cargo.toml --quiet -- --doctor --json
 | 只让智能体操作一个应用 | [Private mode](docs/private-mode.md) |
 | 了解发送了什么、发给谁，以及保存了什么 | [隐私](docs/privacy.md) |
 | 连接 Claude Code、Codex 或 Cursor | [MCP](docs/mcp.md) |
+| 用用例测试网页，或让它自己探索 | [AI 网页测试](docs/testing-guide.zh-CN.md) |
 | 找出不能正常工作的原因 | [检查安装状态](docs/setup-check.md) |
 
-[所有指南](docs/README.md)，包括 Linux、基准测试和智能体。这些指南目前是英文的。
+[所有指南](docs/README.md)，包括 Linux、基准测试和智能体。除[AI 网页测试操作手册](docs/testing-guide.zh-CN.md)外，这些指南目前是英文的。
 
 ## openSkydive 与 OpenAI Skydive 对比
 
@@ -380,6 +381,7 @@ OpenAI Skydive 的信息来自 OpenAI 的[使用条件说明](https://learn.chat
 - **[界面布局](docs/using.md#appearance)。** 操作条在屏幕顶部打开，可以拖到任意位置；吉祥物 Glide 默认待在角落里，可以关闭。
 - **本地历史记录。** 完成的任务列在你的电脑上，不含截图。面板里的 **History** 显示每个任务的完整内容，也可以把它的请求放回输入框里修改。
 - **[Windows 直接输入](docs/using.md#windows-direct-input-to-controls-preview)（预览）。** 智能体可以在被其他窗口挡住的受支持控件里点击和打字。
+- **[AI 网页测试](docs/testing-guide.zh-CN.md)。** 一个桌面工作台：跑你用 YAML 或表单写好的测试用例，也可以只给一个目标让它自己探索网站，用的都是和其他任务一样的真实点击与按键。每次运行都会留下报告——每一步的结果、失败时的截图，以及每个页面上有哪些控件从头到尾没人碰过。
 
 ## 工作原理
 

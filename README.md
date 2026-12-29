@@ -377,6 +377,7 @@ This checks the local setup without calling a model. For an installed app, see [
 | Limit the agent to one app | [Private mode](docs/private-mode.md) |
 | See what is sent, to whom, and what is stored | [Privacy](docs/privacy.md) |
 | Connect Claude Code, Codex or Cursor | [MCP](docs/mcp.md) |
+| Test a web app with cases, or let it explore on its own | [AI Web testing](docs/testing-guide.md) |
 | Find out why something does not work | [Check your setup](docs/setup-check.md) |
 
 [All guides](docs/README.md), including Linux, benchmarks and the agent.
@@ -431,6 +432,9 @@ Details for OpenAI Skydive are from OpenAI's [access guide](https://learn.chatgp
   each one in full and puts its request back in the box to edit.
 - **[Windows direct input](docs/using.md#windows-direct-input-to-controls-preview) (preview).** The agent can click and
   type in supported controls behind other windows.
+- **[AI web testing](docs/testing-guide.md).** A desktop workspace that runs test cases you write in YAML or with a
+  form, or explores a site from one goal, using the same real clicks and keys as any other task. Every run leaves a
+  report: each step, a screenshot for each failure, and which controls on each page nobody touched.
 
 ## How it works
 
