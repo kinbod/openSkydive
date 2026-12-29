@@ -287,6 +287,7 @@ docker compose exec backend openskydive-backend-manage create-project --id my-pr
 
 | 现象 | 原因与处理 |
 | --- | --- |
+| 页面显示“无法访问此页面 / localhost 拒绝连接” | 本地服务只监听 IPv4 时，`localhost` 会先解析到 `::1` 而被拒；用例里直接写 `http://127.0.0.1:8080`。另外 `http://localhost:8080` 与 `http://127.0.0.1:8080` 是两个不同的 Origin，`baseUrl` 与允许的 Origin 要用同一种写法 |
 | 一开始就是 `failed`，报告里没有步骤 | 输入驱动没构建（运行 `scripts/setup-agent.ps1` / `setup-agent.sh`），或浏览器窗口没起来 |
 | 窗口提示“当前构建尚未接入测试运行器” | 这个构建旁边没有 Python 运行器。安装版自带；从源码运行时先执行 `scripts/setup-agent.ps1` 或 `setup-agent.sh` 把 bridge 装好。用例仍能保存和导出 YAML |
 | 报 `allowed origins need a scheme` | 白名单某一行缺协议，改成 `http://host:port` |

@@ -360,6 +360,7 @@ whether that flow matters — that part is yours.
 
 | Symptom | Cause and fix |
 | --- | --- |
+| The page says "can't reach this page / localhost refused" | A server bound to IPv4 only is reached through `localhost`, which resolves to `::1` first: write `http://127.0.0.1:8080` in the case. And `http://localhost:8080` is a different origin from `http://127.0.0.1:8080`, so the base URL and the allowed origins must say it the same way |
 | `failed` at once, no steps in the report | The input driver is not built (`scripts/setup-agent.ps1` / `setup-agent.sh`), or the browser window never came up |
 | The window says "The testing runner is not connected in this build" | No bridge runner sits next to this build. An installed build ships one; from a source checkout run `scripts/setup-agent.ps1` or `setup-agent.sh` first. Cases still save locally and export as YAML |
 | `allowed origins need a scheme` | One origin line has no scheme; write `http://host:port` |
