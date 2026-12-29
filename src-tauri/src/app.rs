@@ -2342,8 +2342,8 @@ fn show_testing(app: &AppHandle) {
     let _ = WebviewWindowBuilder::new(app, TESTING, WebviewUrl::App("index.html?view=testing".into()))
         .title(native_text_now(app).windows.testing)
         .browser_accelerator_keys(RELOADS)
-        .inner_size(1180.0, 800.0)
-        .min_inner_size(860.0, 600.0)
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(900.0, 620.0)
         .build()
         .map(|w| w.set_focus());
 }

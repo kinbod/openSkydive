@@ -909,7 +909,23 @@ button[data-missed] { outline: 2px solid var(--amber); outline-offset: 1px; anim
   -webkit-user-select: text;
 }
 [data-view="testing"] { color: #1c1e24; overflow-y: auto; }
-.testing-view { display: grid; gap: 14px; max-width: 1080px; margin: 0 auto; padding: 18px 20px 44px; }
+.testing-view { display: grid; gap: 12px; max-width: 1080px; margin: 0 auto; padding: 18px 20px 44px; }
+/* Wide enough for a workbench: cases at the left, the case you are editing in the middle, the session and its
+   report stacked at the right, each scrolling on its own. Below this it stays one column that the page scrolls. */
+@media (min-width: 1240px) {
+  [data-view="testing"] body, [data-view="testing"] { height: 100%; overflow: hidden; }
+  .testing-view {
+    grid-template-columns: 264px minmax(0, 1fr) 400px;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas: "side editor session" "side editor report";
+    max-width: none; height: 100vh; padding: 14px; box-sizing: border-box;
+  }
+  .testing-sidebar { grid-area: side; }
+  .testing-editor { grid-area: editor; }
+  .testing-session-host { grid-area: session; }
+  .testing-report { grid-area: report; }
+  .testing-sidebar, .testing-editor, .testing-session-host, .testing-report { overflow: auto; min-height: 0; }
+}
 .testing-sidebar, .testing-editor, .testing-session-host, .testing-report {
   background: #fff; border: 1px solid #dfe3ea; border-radius: 10px; padding: 14px 16px;
 }
@@ -923,6 +939,10 @@ button[data-missed] { outline: 2px solid var(--amber); outline-offset: 1px; anim
 .testing-view button.testing-start { background: #1c1e24; border-color: #1c1e24; color: #fff; font-weight: 600; }
 .testing-view button.testing-start:hover:not([disabled]) { background: #2a2d36; }
 .testing-view button.testing-stop { color: #b3261e; border-color: #e3b5b1; }
+.testing-actions {
+  position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 0 2px; background: #fff;
+  border-top: 1px solid #eef0f4; box-shadow: 0 -8px 12px rgba(255, 255, 255, 0.92);
+}
 .testing-field { display: grid; gap: 4px; font-size: 12px; color: #505663; min-width: 150px; }
 .testing-field input, .testing-field select, .testing-field textarea {
   font: inherit; font-size: 13px; color: #1c1e24; background: #fff; border: 1px solid #cbd0db; border-radius: 7px; padding: 6px 8px;
@@ -931,12 +951,12 @@ button[data-missed] { outline: 2px solid var(--amber); outline-offset: 1px; anim
 .testing-inline { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #505663; }
 .testing-import, .testing-report input[type="file"] { font-size: 12px; color: #505663; margin: 8px 0; }
 .testing-case-list { display: grid; gap: 4px; margin: 10px 0; }
-.testing-case-list button { text-align: left; }
+.testing-case-list button { text-align: left; width: 100%; }
 .testing-status { font-size: 12px; color: #505663; margin: 10px 0 0; }
 .testing-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
 .testing-form { display: grid; gap: 12px; }
 .testing-steps { display: grid; gap: 8px; margin-top: 12px; }
-.testing-step { display: grid; gap: 8px; border: 1px solid #e3e7ee; border-radius: 8px; padding: 10px 12px; background: #fafbfc; }
+.testing-step { display: grid; gap: 8px; border: 1px solid #e3e7ee; border-left: 3px solid #cbd0db; border-radius: 8px; padding: 10px 12px; background: #fafbfc; }
 .testing-locator, .testing-check { display: grid; gap: 8px; }
 .testing-checks { display: grid; gap: 6px; margin-top: 6px; font-size: 12px; color: #505663; }
 .testing-yaml {

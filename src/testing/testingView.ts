@@ -838,7 +838,10 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
         setStatus(`Could not start: ${(error as Error).message}`);
       }
     });
-    panel.append(start);
+    // The two actions stay at the bottom of the panel as it scrolls: starting a session is what the person
+    // came here for, and it should not need a scroll to reach.
+    const actions = el("div", { class: "testing-actions" }, [start]);
+    panel.append(actions);
     if (deps.stop !== undefined) {
       const stop = el("button", { type: "button", class: "testing-stop" }, [t.stop]);
       stop.addEventListener("click", async () => {
@@ -849,7 +852,7 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
           setStatus(`Could not stop: ${(error as Error).message}`);
         }
       });
-      panel.append(stop);
+      actions.append(stop);
     }
 
     const reportInput = el("input", { type: "file", accept: ".json,application/json" });
