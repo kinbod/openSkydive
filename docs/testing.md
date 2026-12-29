@@ -16,6 +16,10 @@ The desktop window is opened from the tray menu (**Testing…**) or with the Tau
 view is `index.html?view=testing` (source: `src/testing/`). Cases and session settings are saved locally; YAML
 can be imported/exported. The backend stores reports and evidence (PostgreSQL + S3-compatible object storage).
 
+This page is the development document: what exists, how the pieces are wired and what has been verified. To use
+the feature, read the [operation manual](testing-guide.md) (中文：[操作手册](testing-guide.zh-CN.md)) — the first
+run, the case editor, session settings, the command line and the report.
+
 ## What is implemented now
 
 | Area | Location | Status |

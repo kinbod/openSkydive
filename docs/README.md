@@ -26,6 +26,7 @@ New here? Start with the [quick start](../README.md#quick-start).
 - [The agent](jiuwen-agent.md): the current agent (v2) and the classic one (v1)
 - [The local click model](local-model.md): `locate` and `watch_and_click`
 - [AI Web testing](testing.md): configured YAML/form test cases, free exploration and the results backend
+- [Use AI Web testing](testing-guide.md): the operation manual — the first run, the case editor, session settings, the command line and what gets refused (Chinese: [操作手册](testing-guide.zh-CN.md))
 
 ## Build and measure
 
