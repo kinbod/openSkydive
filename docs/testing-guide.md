@@ -175,6 +175,9 @@ A `target` names exactly one kind, and may carry a `fallback` list (tried in ord
 a word out (Chrome does not carry a bare `<label>`), the rendered page after. The report says which of the two found
 it. Matching ignores case unless you write `exact: true`.
 
+Quote numbers inside a check: `title: { contains: "2048" }`, not `title: { contains: 2048 }`. YAML reads the second
+as a number and the case fails to load with `contains must be a string`.
+
 Checks belong on `assert` steps only. A case with `checks` on any other step is rejected **when it loads**: such a
 check would run after the step's action had already been sent, and a retry would send that action again. Put the
 check in its own `assert` step after the action.
