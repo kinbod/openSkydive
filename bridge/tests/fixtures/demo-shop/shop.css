@@ -1,0 +1,12 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1c1e24; }
+header { background: #1c1e24; color: #fff; padding: 14px 24px; }
+header a { color: #9bd8ff; text-decoration: none; font-size: 14px; margin-right: 14px; }
+main { max-width: 760px; margin: 0 auto; padding: 22px 24px 48px; }
+h1 { font-size: 22px; margin: 0 0 6px; }
+.price { font-size: 26px; font-weight: 650; margin: 10px 0; }
+.was { font-size: 14px; color: #8a90a0; text-decoration: line-through; margin-left: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 16px 0; background: #fff; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #e6e9ef; }
+button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid #cbd0db; background: #fff; margin-right: 8px; }
+.buy { background: #ffc566; border-color: #e0a94a; font-weight: 600; }
+p.note { font-size: 13px; color: #505663; }

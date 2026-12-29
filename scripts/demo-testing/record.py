@@ -39,6 +39,8 @@ def main() -> int:
     parser.add_argument("--request", type=Path, default=None, help="a session request; built from --cases when absent")
     parser.add_argument("--queue", required=True, type=Path)
     parser.add_argument("--title", default="2048 Game", help="the page the session opens, matched in its title")
+    parser.add_argument("--any-window", action="store_true",
+                        help="keep the browser's first window when none matches --title, for a run that wanders")
     parser.add_argument("--out", type=Path, default=OUT / "real-web-testing.gif")
     args = parser.parse_args()
 
@@ -67,6 +69,7 @@ def main() -> int:
     done = threading.Event()
     taken = [0]
     looks = [0]
+    blank = [0]
 
     def record():
         from computer_use import Computer
@@ -90,7 +93,11 @@ def main() -> int:
                     rows = list(computer.list_windows(app_name=str(browser.display_name)).windows)
                 except Exception:
                     continue
+                # An exploratory run wanders to other pages, whose titles change: the window under test is
+                # the browser's own, so fall back to it rather than losing the clip at the first click.
                 page = next((r for r in rows if args.title in str(getattr(r, "title", ""))), None)
+                if page is None and rows and args.any_window:
+                    page = rows[0]
                 if page is None:
                     continue
                 try:
@@ -100,19 +107,34 @@ def main() -> int:
                 raw = getattr(picture, "screenshot", b"") or b""
                 if len(raw) < 1000:
                     continue
+                # A window that has not painted yet, or a page that rendered nothing, makes a white frame:
+                # it fills the clip without showing anything, so it is not kept.
+                import io
+
+                from PIL import Image
+
+                grey = Image.open(io.BytesIO(raw)).convert("L")
+                low, high = grey.getextrema()
+                if high - low < 12:
+                    blank[0] += 1
+                    continue
                 frames.joinpath(f"{taken[0]:04d}.png").write_bytes(raw)
                 taken[0] += 1
 
     worker = threading.Thread(target=record, daemon=True)
     worker.start()
-    run = subprocess.run(
-        [str(BRIDGE_PY), "-m", "openskydive_bridge.testing", "run",
-         "--request", str(request), "--queue", str(args.queue)],
-        cwd=BRIDGE,
-    )
+    # The session's own stream is a protocol, not commentary: keep it in a file so the recording run stays readable.
+    log = args.queue / "session.jsonl"
+    args.queue.mkdir(parents=True, exist_ok=True)
+    with log.open("wb") as sink:
+        run = subprocess.run(
+            [str(BRIDGE_PY), "-m", "openskydive_bridge.testing", "run",
+             "--request", str(request), "--queue", str(args.queue)],
+            cwd=BRIDGE, stdout=sink, stderr=subprocess.STDOUT,
+        )
     done.set()
     worker.join(timeout=10)
-    print(f"session exit: {run.returncode} | frames: {taken[0]} of {looks[0]} looks")
+    print(f"session exit: {run.returncode} | frames: {taken[0]} kept of {looks[0]} looks, {blank[0]} blank skipped | session log: {log}")
     if taken[0] < 4:
         print("too few frames to show anything")
         return 1
