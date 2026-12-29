@@ -139,6 +139,14 @@ def page(site):
     else:
         process.kill()
         pytest.skip(f"Chrome answered no debugging port on {port}")
+    # The page needs a moment before it has controls to list: without this the first check sometimes saw an
+    # empty page and reported a listing failure that was only the browser still starting.
+    ready = time.monotonic() + 30
+    while time.monotonic() < ready and not listed(client):
+        time.sleep(0.5)
+    if not listed(client):
+        process.kill()
+        pytest.skip("the page never listed its controls")
     yield client
     client.close()
     process.terminate()
@@ -150,6 +158,7 @@ def page(site):
 
 
 def listed(cdp) -> list[dict]:
+    """Install the recorder on the live page and read back the controls it lists."""
     cdp.evaluate(page_recorder.INSTALL)
     return page_recorder.parse_elements(cdp.evaluate(page_recorder.LIST))
 

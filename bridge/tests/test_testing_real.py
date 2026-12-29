@@ -752,6 +752,37 @@ def test_a_refused_address_says_so_instead_of_blaming_the_keyboard():
         adapter.close()
 
 
+def test_activation_targets_the_browsers_own_window():
+    # Chrome opens small helper windows of its own (a new bookmark, say). Bringing one of those forward leaves the
+    # page where it is, and the real clicks then go nowhere. The bridge already knows how to find the browser's own
+    # window, so the adapter asks it rather than trusting the title match alone.
+    class User32:
+        def __init__(self, owner=0):
+            self.owner = owner
+
+        def FindWindowW(self, window_class, title):
+            return 111 if title else 0
+
+        def GetWindow(self, window, command):
+            return self.owner if window == 111 else 0
+
+        def GetWindowLongW(self, window, index):
+            return 0x80 if window == 111 else 0
+
+        def GetWindowThreadProcessId(self, window, out):
+            return 7
+
+        def GetClassNameW(self, window, buffer, size):
+            buffer.value = "Chrome_WidgetWin_1"
+
+        def IsWindowEnabled(self, window):
+            return True
+
+    assert ComputerUseBrowser._front_window(User32(), "Sign in") == 111
+    assert ComputerUseBrowser._front_window(User32(owner=999), "Sign in") == 999
+    assert ComputerUseBrowser._front_window(User32(), "") == 0
+
+
 def test_every_key_names_the_window_it_is_sent_to():
     # The driver sends a key to the window an observation delivered. An app-wide press is refused with "this App has
     # no delivered input context" before any click, and a `press` or `refresh` step is often the first input a

@@ -625,6 +625,17 @@ class ComputerUseBrowser:
             self.close()
             raise
 
+    @staticmethod
+    def _front_window(user32: Any, title: str) -> int:
+        """The browser's own window for this title, or 0 for none. A small helper window of Chrome's or Edge's
+        resolves to the window behind it; anything the bridge cannot name falls back to the title match."""
+        from ..foreground import browser_window
+
+        found = user32.FindWindowW(None, title) if title else 0
+        if not found:
+            return 0
+        return browser_window(user32, found) or found
+
     def _activate(self) -> None:
         """Bring our browser window to the foreground and make Chrome treat its page as visible."""
         if self._cdp is not None:
@@ -639,7 +650,7 @@ class ComputerUseBrowser:
             elements = parse_tree(self._tree_text)
             title = elements[0].label if elements else ""
             user32 = ctypes.windll.user32
-            hwnd = user32.FindWindowW(None, title) if title else 0
+            hwnd = self._front_window(user32, title)
             if hwnd:
                 if user32.IsIconic(hwnd):
                     user32.ShowWindow(hwnd, 9)  # SW_RESTORE
