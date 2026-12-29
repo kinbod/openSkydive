@@ -294,6 +294,10 @@ place.
 
 <p align="center"><sub>Not just clicking squares: an inbox, a calculator, a form, a report download and a whiteboard, on Linux. Sped up.</sub></p>
 
+<p align="center"><img src="assets/demo/real-web-testing.gif" width="62%" alt="The AI web testing workspace runs a case against 2048game.com: the page opens in its own window, the test presses the arrow keys, tiles merge, and the run leaves a report."></p>
+
+<p align="center"><sub><a href="docs/testing-guide.md">AI web testing</a>: cases you write, or a site it explores, through the same real clicks and keys. This clip is a deterministic case — no model was used.</sub></p>
+
 ### Longer workflows (scripted)
 
 Each clip is a short slice of a long workflow from [OSWorld 2.0](https://osworld-v2.xlang.ai/), a benchmark of

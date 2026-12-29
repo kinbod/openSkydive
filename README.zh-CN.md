@@ -273,6 +273,10 @@ https://github.com/ThinkFlowLab/openSkydive/blob/main/README.zh-CN.md#下载
 
 <p align="center"><sub>不只是点方块：收件箱、计算器、表单、报告下载和白板，在 Linux 上运行。经过加速。</sub></p>
 
+<p align="center"><img src="assets/demo/real-web-testing.gif" width="62%" alt="AI 网页测试工作台在 2048game.com 上跑一条用例：页面在自己的窗口里打开，测试按方向键，方块合并，运行结束后留下报告。"></p>
+
+<p align="center"><sub><a href="docs/testing-guide.zh-CN.md">AI 网页测试</a>：跑你写的用例，或只给一个目标让它自己探索网站，用的都是同样的真实点击与按键。这段是确定性用例——没有使用模型。</sub></p>
+
 ### 更长的工作流程（脚本演示）
 
 每个片段都截取自 [OSWorld 2.0](https://osworld-v2.xlang.ai/) 的一个长流程，OSWorld 2.0 是一个电脑操作任务的基准测试。这些是脚本演示，步骤由 `scripts/demo-grid/` 里的脚本播放。为了看得清楚，胶囊条画得比应用里的大。
