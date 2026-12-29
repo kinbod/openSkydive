@@ -1023,20 +1023,30 @@ class ComputerUseBrowser:
 
     def goto(self, url: str) -> None:
         if self._cdp is not None:
-            try:
-                refused = self._cdp.navigate(url)
-            except Exception:
-                refused = ""
+            refused: str | None = None
+            error: str | None = None
+            for attempt in (0, 1):
+                try:
+                    refused = self._cdp.navigate(url)
+                    error = None
+                    break
+                except Exception as given:
+                    # The tab may still be starting when the first step asks it to go somewhere.
+                    error = f"{type(given).__name__}: {given}"
+                    time.sleep(0.5)
+            if error is not None:
+                # The channel was there and the ask failed. Typing the address instead blames the keyboard
+                # for a channel problem -- and a driver that refuses unapproved shortcuts fails it again.
+                raise RuntimeError(f"the browser could not be told to open {url}: {error}")
             if refused is None:
                 self._url = url
                 time.sleep(0.3)
                 self._refresh()
                 self._activate()
                 return
-            if refused:
-                # Chrome said no. Typing the same address into the bar would fail the same way and report a
-                # keyboard problem on the error page instead of the address that was refused.
-                raise RuntimeError(f"the browser refused {url}: {refused}")
+            # Chrome said no. Typing the same address into the bar would fail the same way and report a
+            # keyboard problem on the error page instead of the address that was refused.
+            raise RuntimeError(f"the browser refused {url}: {refused}")
         app = self._require_app()
         with self._quiet():
             app.press_key(self._address_key(), window=0)

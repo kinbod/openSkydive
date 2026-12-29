@@ -144,6 +144,11 @@ class FakeCdp:
         self.port = port
         self.computer = computer
         self.closed = False
+        self.navigations: list[str] = []
+
+    def navigate(self, url):
+        self.navigations.append(url)
+        return None  # the page took the address: no reason to say back
 
     def page_state(self):
         if self.computer is not None:
@@ -214,10 +219,12 @@ def test_real_browser_adapter_uses_tree_and_gui_inputs():
         adapter.wait(0.0)
         adapter.refresh()
 
+        keys_before = len(computer._app.calls)
         adapter.goto("https://app.test/login")
-        assert ("press_key", "ctrl+l", 0) in computer._app.calls
-        assert ("type_text", "https://app.test/login") in computer._app.calls
-        assert ("press_key", "enter", 0) in computer._app.calls
+        # With the read-only channel there, the address goes through it: no shortcut, no typing, no Enter.
+        assert adapter._cdp.navigations == ["https://app.test/login"]
+        added = [call for call in computer._app.calls[keys_before:] if call[0] in ("press_key", "type_text")]
+        assert not added, added
 
         selector = adapter.find_selector("#submit")
         assert selector is not None and selector.matched_kind == "selector"
@@ -905,6 +912,46 @@ def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
     # Without a page to ask, the point is still a point: nothing is invented for it.
     blind = ComputerUseBrowser(browser="chrome", profile="fresh")
     assert blind.point(0.5, 0.5).selector is None
+
+
+def test_without_a_channel_goto_falls_back_to_the_address_bar():
+    # The keyboard route is the last resort, for a browser the adapter cannot reach over CDP at all.
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=lambda: computer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: None,
+    )
+    adapter.start()
+    try:
+        assert adapter._cdp is None
+        adapter.goto("https://app.test/login")
+        assert ("press_key", "ctrl+l", 0) in computer._app.calls
+        assert ("type_text", "https://app.test/login") in computer._app.calls
+        assert ("press_key", "enter", 0) in computer._app.calls
+    finally:
+        adapter.close()
+
+
+def test_a_broken_channel_is_not_reported_as_a_keyboard_problem():
+    # CDP was there and the ask failed. Falling through to the address bar blames the keyboard for a channel
+    # problem, and a driver that refuses unapproved shortcuts fails that attempt too.
+    class BrokenCdp(BrowserCdp):
+        def navigate(self, url):
+            raise OSError("websocket closed")
+
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=lambda: computer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: BrokenCdp(port),
+    )
+    adapter.start()
+    try:
+        with pytest.raises(RuntimeError, match="could not be told to open"):
+            adapter.goto("https://site.test/")
+    finally:
+        adapter.close()
 
 
 def test_a_refused_address_says_so_instead_of_blaming_the_keyboard():
