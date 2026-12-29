@@ -2143,6 +2143,20 @@ fn remember_testing_token(token: &str) -> Option<String> {
     keys::find_key(keys::TESTING_BACKEND_TOKEN, &login_env::lookup, &SystemVault)
 }
 
+/// One line of the testing runner's output, or none once it ends.
+///
+/// Read as bytes and turned into text leniently: something sharing the pipe (a native library, a warning
+/// from a dependency) can put a byte here that is not UTF-8, and reading the stream as text stopped at it.
+/// The window then never saw the lines after -- including the answer it waits for -- and a run that had
+/// finished looked like one that had been cut short.
+fn testing_line(reader: &mut impl std::io::BufRead, buffer: &mut Vec<u8>) -> Result<Option<String>, std::io::Error> {
+    buffer.clear();
+    if reader.read_until(b'\n', buffer)? == 0 {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(buffer).trim_end().to_string()))
+}
+
 fn run_testing_process(app: &AppHandle, invocation: Invocation, emit_events: bool, track_session: bool) -> Result<serde_json::Value, String> {
     let mut command = invocation.command();
     command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
@@ -2174,28 +2188,29 @@ fn run_testing_process(app: &AppHandle, invocation: Invocation, emit_events: boo
     let mut last = String::new();
     let mut read_error: Option<String> = None;
     if let Some(stdout) = child.stdout.take() {
-        use std::io::BufRead;
-        for line in std::io::BufReader::new(stdout).lines() {
-            match line {
-                Ok(line) => {
-                    if line.trim().is_empty() {
-                        continue;
-                    }
-                    if emit_events {
-                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
-                            if value.get("event").is_some() {
-                                let _ = app.emit_to(TESTING, "testing-event", value);
-                                continue;
-                            }
-                        }
-                    }
-                    last = line;
-                }
+        let mut reader = std::io::BufReader::new(stdout);
+        let mut buffer = Vec::new();
+        loop {
+            let line = match testing_line(&mut reader, &mut buffer) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
                 Err(error) => {
                     read_error = Some(format!("Could not read testing runner output: {error}"));
                     break;
                 }
+            };
+            if line.trim().is_empty() {
+                continue;
             }
+            if emit_events {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
+                    if value.get("event").is_some() {
+                        let _ = app.emit_to(TESTING, "testing-event", value);
+                        continue;
+                    }
+                }
+            }
+            last = line;
         }
     }
     let output = child.wait_with_output();
@@ -3410,6 +3425,25 @@ mod tests {
         for label in [BAR, INK, CHIP, SETTINGS, TESTING, MASCOT, WELCOME, crate::alarm_window::WINDOW] {
             assert!(allowed.iter().any(|named| named == label), "{label} is built by the app but no capability names it");
         }
+    }
+
+    #[test]
+    fn one_byte_that_is_not_text_does_not_end_the_runners_output() {
+        // The answer the window waits for is the last line. Reading the stream as text stopped at any byte
+        // that was not UTF-8, so a stray one cost every line after it, including that answer.
+        let mut bytes: Vec<u8> = Vec::new();
+        bytes.extend_from_slice(b"{\"event\": {\"type\": \"step_finished\"}}\n");
+        bytes.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        bytes.extend_from_slice(b"{\"ok\": true}\n");
+        let mut reader = std::io::BufReader::new(bytes.as_slice());
+        let mut buffer = Vec::new();
+        let first = testing_line(&mut reader, &mut buffer).unwrap().unwrap();
+        let second = testing_line(&mut reader, &mut buffer).unwrap().unwrap();
+        let third = testing_line(&mut reader, &mut buffer).unwrap().unwrap();
+        assert!(first.contains("step_finished"), "{first}");
+        assert!(second.contains('\u{fffd}'), "the unreadable byte is shown, not hidden: {second}");
+        assert_eq!(third, "{\"ok\": true}");
+        assert!(testing_line(&mut reader, &mut buffer).unwrap().is_none(), "the stream ends cleanly");
     }
 
     #[test]
