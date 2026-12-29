@@ -10,6 +10,7 @@ The project token is read from OPENSKYDIVE_BACKEND_TOKEN, never from the command
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -17,6 +18,19 @@ from pathlib import Path
 
 from .case_model import CaseValidationError, load_cases
 from .report import ReportQueue, Uploader
+
+
+def _utf8_streams() -> None:
+    """Write what the desktop parses, whatever this console's own codepage is.
+
+    A Windows left in a legacy codepage gives a redirected stdout GBK, and a report quoting a page with an
+    emoji in it then raises on the way out: the run had passed, and the caller saw a crash and no JSON.
+    Saying it here, at the one place that knows these lines are a machine-readable stream, covers the CLI
+    for whoever starts it.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):  # a stream that will not be reconfigured is not worth dying over
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def _validate(path: Path) -> int:
@@ -90,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     upload.add_argument("--run", help="upload only this run id")
     upload.add_argument("--retries", type=int, default=3)
     args = parser.parse_args(argv)
+    _utf8_streams()
     if args.command == "validate":
         return _validate(args.file)
     if args.command == "run":
