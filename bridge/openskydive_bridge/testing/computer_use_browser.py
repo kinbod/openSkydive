@@ -201,6 +201,25 @@ def _image_size(data: bytes) -> tuple[int, int]:
 
 # --- optional read-only CDP observer -------------------------------------------------------------------
 
+def pick_target(pages: list[dict[str, Any]], wanted: str | None = None) -> dict[str, Any] | None:
+    """The page this channel should read: the tab it attached to before, else the first real page.
+
+    Without the pin, a site that opens another tab (an ad, a link the agent followed) leaves a reconnect
+    reading that tab instead: the recorder then reports an empty page while the window under test kept
+    receiving every action.
+    """
+    if wanted is not None:
+        for item in pages:
+            if item.get("id") == wanted:
+                return item
+    usable = [item for item in pages if item.get("type") == "page"]
+    preferred = [
+        item for item in usable
+        if not str(item.get("url") or "").startswith(("chrome://", "devtools://")) and item.get("url") not in ("about:blank", "")
+    ]
+    return (preferred or usable or pages or [None])[0]
+
+
 class BrowserCdp:
     """Read-only CDP helper for CSS selector bounds, current URL and console/network errors.
 
@@ -217,6 +236,7 @@ class BrowserCdp:
         self._network: list[str] = []
         self._pending_events: list[dict[str, Any]] = []
         self._recorder_hook = False
+        self._target: str | None = None
 
     def record_in_new_documents(self, source: str) -> bool:
         """Run this script at the start of every document this tab loads, not only the one open now.
@@ -247,14 +267,10 @@ class BrowserCdp:
         except Exception:
             return False
         try:
-            pages = [item for item in self._http_json("/json") if item.get("type") == "page"]
-            if not pages:
+            target = pick_target(self._http_json("/json"), self._target)
+            if target is None:
                 return False
-            preferred = [
-                item for item in pages
-                if not str(item.get("url") or "").startswith(("chrome://", "devtools://")) and item.get("url") not in ("about:blank", "")
-            ]
-            target = (preferred or pages)[0]
+            self._target = target.get("id") or self._target
             ws = connect(target["webSocketDebuggerUrl"], open_timeout=self.timeout, close_timeout=0.2, max_size=16 * 1024 * 1024)
             self._ws = ws
             for method in ("Runtime.enable", "Log.enable", "Network.enable"):

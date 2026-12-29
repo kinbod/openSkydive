@@ -14,7 +14,9 @@ import pytest
 from openskydive_bridge.testing import page_recorder
 from openskydive_bridge.testing.actor import BridgeAgentActor, ChatCompletionsBrain
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
-from openskydive_bridge.testing.computer_use_browser import BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree
+from openskydive_bridge.testing.computer_use_browser import (  # noqa: E402
+    BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree, pick_target,
+)
 from openskydive_bridge.testing.explore import BrainDecision, ExplorationContext
 from openskydive_bridge.testing.report import ReportQueue
 from openskydive_bridge.testing.runner import run_session
@@ -768,6 +770,19 @@ def test_recording_is_registered_before_the_current_document_is_installed():
         assert adapter._cdp.registered == 2, "the adapter asks each step; BrowserCdp is what keeps it to one registration"
     finally:
         adapter.close()
+
+
+def test_the_cdp_channel_stays_on_the_tab_it_attached_to():
+    # A real site opens another tab (an ad, a link the agent followed). Reading that tab instead of the one
+    # under test makes the page look untouched, so the first target chosen is the one to go back to.
+    game = {"type": "page", "id": "game", "url": "https://2048game.com/"}
+    ad = {"type": "page", "id": "ad", "url": "https://ads.example/"}
+    assert pick_target([game])["id"] == "game"
+    assert pick_target([ad, game], "game")["id"] == "game", "a tab opened later must not steal the channel"
+    assert pick_target([ad, game])["id"] == "ad", "with nothing attached yet, the first real page is read"
+    assert pick_target([ad, game], "gone")["id"] == "ad", "a closed tab falls back rather than failing"
+    assert pick_target([{"type": "page", "id": "blank", "url": "about:blank"}])["id"] == "blank"
+    assert pick_target([]) is None
 
 
 def test_a_blank_recording_says_what_the_page_could_answer():
