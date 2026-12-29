@@ -46,7 +46,10 @@ keyboard while a session runs.
 
 ## 4. The four parts of the window
 
-The window is one column, in this order:
+The window is a workbench. Wide enough (1240px or more) it is three columns that each scroll on their own — the
+case list at the left, the case you are editing in the middle, and at the right the session above its report — with
+**Start** and **Stop** kept at the bottom of the session panel. Narrower, the four parts fall into one column the
+page scrolls.
 
 | Part | What is in it |
 | --- | --- |
