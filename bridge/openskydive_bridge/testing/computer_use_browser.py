@@ -286,25 +286,39 @@ class BrowserCdp:
             return False
 
     def _send(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
-        if self._ws is None and not self.connect():
-            return None
+        # A channel that died between two calls is normal: the page navigated, or a step ran for a minute
+        # while the agent worked and the socket closed on the way. Ask once more after reconnecting, instead
+        # of answering "the page said nothing" -- which is what made a real run report no actions while the
+        # page still held all nine of them, unemptied because the read never arrived.
+        for attempt in (0, 1):
+            if self._ws is None and not self.connect():
+                return None
+            try:
+                return self._request(method, params, timeout)
+            except Exception:
+                self._ws = None
+                # A new connection is a fresh session with Chrome: whatever script was registered to run in
+                # every new document belongs to the one that just died.
+                self._recorder_hook = False
+                if attempt:
+                    return None
+        return None
+
+    def _request(self, method: str, params: dict[str, Any], timeout: float | None) -> Any:
         self._next_id += 1
         request_id = self._next_id
-        try:
-            self._ws.send(json.dumps({"id": request_id, "method": method, "params": params}))
-            # The wait is bounded by the clock, not by how many events arrive first: a page full of ad
-            # requests answers a plain read late, and a short bound reads as "the page said nothing".
-            deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
-            while time.monotonic() < deadline:
-                try:
-                    message = json.loads(self._ws.recv(timeout=max(0.01, deadline - time.monotonic())))
-                except TimeoutError:
-                    break
-                if message.get("id") == request_id:
-                    return message.get("result")
-                self._event(message)
-        except Exception:
-            self._ws = None
+        self._ws.send(json.dumps({"id": request_id, "method": method, "params": params}))
+        # The wait is bounded by the clock, not by how many events arrive first: a page full of ad
+        # requests answers a plain read late, and a short bound reads as "the page said nothing".
+        deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
+        while time.monotonic() < deadline:
+            try:
+                message = json.loads(self._ws.recv(timeout=max(0.01, deadline - time.monotonic())))
+            except TimeoutError:
+                break
+            if message.get("id") == request_id:
+                return message.get("result")
+            self._event(message)
         return None
 
     def _event(self, message: Mapping[str, Any]) -> None:

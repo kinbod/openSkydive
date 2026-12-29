@@ -817,6 +817,42 @@ def test_a_blank_recording_says_what_the_page_could_answer():
         adapter.close()
 
 
+def test_a_channel_that_died_between_calls_is_reopened_and_asked_again():
+    # A step runs for a minute while the agent works, and Chrome closes the idle socket meanwhile. The read
+    # that follows failed once and answered nothing: the page kept every record -- unemptied, which is how
+    # the report proved the read never arrived -- while the step reported that it had received none.
+    sent = []
+
+    class Socket:
+        def __init__(self, alive):
+            self.alive = alive
+            self.last_id = 0
+
+        def send(self, text):
+            sent.append("send")
+            if not self.alive[0]:
+                raise OSError("connection closed")
+            self.last_id = json.loads(text)["id"]
+
+        def recv(self, timeout=None):
+            return json.dumps({"id": self.last_id, "result": {"result": {"value": "answered"}}})
+
+    alive = [False]
+    cdp = BrowserCdp(0, timeout=1.0)
+    cdp._ws = Socket(alive)  # noqa: SLF001 - a socket that is already dead, as the minute left it
+    cdp._recorder_hook = True  # noqa: SLF001
+
+    def reconnect():
+        alive[0] = True
+        cdp._ws = Socket(alive)
+        return True
+
+    cdp.connect = reconnect
+    assert cdp.evaluate("1+1") == "answered"
+    assert sent == ["send", "send"], sent
+    assert cdp._recorder_hook is False, "a reopened session no longer holds the script registered on the old one"
+
+
 def test_a_steps_read_back_gets_more_time_than_a_routine_read():
     # On a page full of ad traffic the answer to a large read arrives late, and a short bound turns that into
     # "the page received nothing". The read that returns a whole step's records is the one that needs the room.
