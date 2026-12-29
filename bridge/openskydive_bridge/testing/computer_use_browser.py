@@ -573,6 +573,7 @@ class ComputerUseBrowser:
         width: int = 1280,
         height: int = 900,
         start_timeout: float = 30.0,
+        channel_timeout: float = 10.0,
         profile_root: Path | None = None,
     ):
         self.browser = browser.strip().lower()
@@ -589,6 +590,7 @@ class ComputerUseBrowser:
         self._fixtures = dict(fixtures or {})
         self.width, self.height = width, height
         self.start_timeout = start_timeout
+        self.channel_timeout = channel_timeout
         self._profile_root = profile_root
         self._profile_dir: Path | None = None
         self._existing_apps: set[str] = set()
@@ -672,6 +674,10 @@ class ComputerUseBrowser:
         try:
             self._app = self._wait_for_app()
             self._cdp = self._cdp_factory(self._debug_port)
+            if self._cdp is not None and not self._wait_for_channel(self.channel_timeout):
+                # Better to say so once, here, than to let every later call half work: with no channel the
+                # adapter uses the accessibility tree and the address bar, which is a real path, not a failure.
+                self._cdp = None
             self._refresh(include_screenshot=True)
             self._activate()
             self._running = True
@@ -728,6 +734,23 @@ class ComputerUseBrowser:
             pass
         with contextlib.suppress(Exception):
             self._refresh(include_screenshot=False)
+
+    def _wait_for_channel(self, limit: float = 10.0) -> bool:
+        """Chrome binds its debugging port a moment after its window appears.
+
+        Without this wait the first ask of the session -- usually the first ``goto`` -- reaches a port that
+        is not listening yet, and an unanswered read looks exactly like a browser that refused the address.
+        Later calls then succeed, which is why such a run fails at step one and works from step three on.
+        """
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            try:
+                if self._cdp.connect():
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.3)
+        return False
 
     def _wait_for_app(self) -> Any:
         deadline = time.monotonic() + self.start_timeout
@@ -1046,7 +1069,9 @@ class ComputerUseBrowser:
                 return
             # Chrome said no. Typing the same address into the bar would fail the same way and report a
             # keyboard problem on the error page instead of the address that was refused.
-            raise RuntimeError(f"the browser refused {url}: {refused}")
+            if refused:
+                raise RuntimeError(f"the browser refused {url}: {refused}")
+            raise RuntimeError(f"the browser gave no reason for not opening {url}")
         app = self._require_app()
         with self._quiet():
             app.press_key(self._address_key(), window=0)

@@ -139,6 +139,13 @@ class FakeProcess:
         return 0
 
 
+class ChannelUp(BrowserCdp):
+    """A read-only channel that answers at start, which is what the adapter now waits for once."""
+
+    def connect(self):
+        return True
+
+
 class FakeCdp:
     def __init__(self, port, computer=None):
         self.port = port
@@ -149,6 +156,9 @@ class FakeCdp:
     def navigate(self, url):
         self.navigations.append(url)
         return None  # the page took the address: no reason to say back
+
+    def connect(self):
+        return True
 
     def page_state(self):
         if self.computer is not None:
@@ -899,7 +909,7 @@ def test_a_recording_without_a_cdp_channel_names_the_channel():
 
 
 def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
-    class PointCdp(BrowserCdp):
+    class PointCdp(ChannelUp):
         def evaluate(self, expression, timeout=None):
             return "#new" if "elementFromPoint" in expression else None
 
@@ -912,6 +922,50 @@ def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
     # Without a page to ask, the point is still a point: nothing is invented for it.
     blind = ComputerUseBrowser(browser="chrome", profile="fresh")
     assert blind.point(0.5, 0.5).selector is None
+
+
+def test_the_channel_is_waited_for_before_the_first_ask():
+    # Chrome binds its debugging port a moment after its window appears. Without the wait, the session's
+    # first goto reaches a port that is not listening yet, and an unanswered read reads back as a browser
+    # that refused the address -- step one fails, step three works.
+    tries: list[int] = []
+
+    class LateCdp(FakeCdp):
+        def connect(self):
+            tries.append(1)
+            return len(tries) >= 3
+
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh", channel_timeout=3.0,
+        computer_factory=FakeComputer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: LateCdp(port),
+    )
+    adapter.start()
+    try:
+        assert adapter._cdp is not None, f"gave up after {len(tries)} looks"
+        assert len(tries) >= 3
+    finally:
+        adapter.close()
+
+
+def test_a_browser_whose_channel_never_answers_is_treated_as_having_none():
+    class NeverCdp(FakeCdp):
+        def connect(self):
+            return False
+
+    computer = FakeComputer()
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh", channel_timeout=1.0,
+        computer_factory=lambda: computer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: NeverCdp(port),
+    )
+    adapter.start()
+    try:
+        assert adapter._cdp is None, "a channel that never answered is not a channel"
+        adapter.goto("https://app.test/login")
+        assert ("press_key", "ctrl+l", 0) in computer._app.calls
+    finally:
+        adapter.close()
 
 
 def test_without_a_channel_goto_falls_back_to_the_address_bar():
@@ -936,7 +990,7 @@ def test_without_a_channel_goto_falls_back_to_the_address_bar():
 def test_a_broken_channel_is_not_reported_as_a_keyboard_problem():
     # CDP was there and the ask failed. Falling through to the address bar blames the keyboard for a channel
     # problem, and a driver that refuses unapproved shortcuts fails that attempt too.
-    class BrokenCdp(BrowserCdp):
+    class BrokenCdp(ChannelUp):
         def navigate(self, url):
             raise OSError("websocket closed")
 
@@ -955,7 +1009,7 @@ def test_a_broken_channel_is_not_reported_as_a_keyboard_problem():
 
 
 def test_a_refused_address_says_so_instead_of_blaming_the_keyboard():
-    class RefusingCdp(BrowserCdp):
+    class RefusingCdp(ChannelUp):
         def _send(self, method, params, timeout=None):
             if method == "Page.navigate":
                 return {"frameId": "1", "errorText": "net::ERR_NAME_NOT_RESOLVED"}
@@ -1062,13 +1116,13 @@ def test_a_point_locator_without_a_page_size_falls_back_to_the_image():
 
 
 def test_the_cdp_page_size_answers_css_pixels_and_the_ratio():
-    class SizedCdp(BrowserCdp):
+    class SizedCdp(ChannelUp):
         def evaluate(self, expression, timeout=None):
             return {"w": 1087, "h": 765, "dpr": 2}
 
     assert SizedCdp(0).viewport() == (1087.0, 765.0, 2.0)
 
-    class SilentCdp(BrowserCdp):
+    class SilentCdp(ChannelUp):
         def evaluate(self, expression, timeout=None):
             return None
 
@@ -1188,7 +1242,7 @@ def test_a_visual_locator_without_a_visual_model_names_the_missing_piece():
 
 
 def test_real_browser_adapter_carries_the_recorder_selector_on_located_elements():
-    class LocatingCdp(BrowserCdp):
+    class LocatingCdp(ChannelUp):
         """The real locator scripts, answered without a browser."""
 
         def __init__(self, port):
