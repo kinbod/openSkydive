@@ -3395,6 +3395,24 @@ mod tests {
     }
 
     #[test]
+    fn every_window_the_app_builds_is_let_by_a_capability_to_listen() {
+        // A label missing from the capability files gets a core that refuses its page's `listen`, so the window
+        // opens and shows a live log that never fills: the testing window lost its progress events this way, and
+        // only a real run said so. The names live in `src-tauri/capabilities`, not in code.
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let allowed = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path()).ok())
+            .filter_map(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .flat_map(|file| file["windows"].as_array().cloned().unwrap_or_default())
+            .filter_map(|name| name.as_str().map(str::to_string))
+            .collect::<Vec<_>>();
+        for label in [BAR, INK, CHIP, SETTINGS, TESTING, MASCOT, WELCOME, crate::alarm_window::WINDOW] {
+            assert!(allowed.iter().any(|named| named == label), "{label} is built by the app but no capability names it");
+        }
+    }
+
+    #[test]
     fn the_testing_request_names_the_build_and_keeps_the_token_out_of_the_file() {
         let sent = testing_request(serde_json::json!({"casesYaml": "cases: []", "token": "a project token"}), "0.3.4");
         assert_eq!(sent["client_version"], "0.3.4");

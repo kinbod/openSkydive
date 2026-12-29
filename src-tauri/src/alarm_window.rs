@@ -12,7 +12,7 @@ use crate::timers::display::{Alarm, Answer, Shown};
 use crate::timers::Now;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(1);
-const WINDOW: &str = "alarm";
+pub(crate) const WINDOW: &str = "alarm";
 const WIDTH: f64 = 340.0;
 const MARGIN: f64 = 16.0;
 const ROW: f64 = 52.0;
