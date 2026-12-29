@@ -188,7 +188,9 @@ check in its own `assert` step after the action.
 ### 5.4 An `ai` step and what it learns
 
 An `ai` step runs in the desktop agent, so the engine cannot see which element it used. Before the step the browser
-adapter installs a passive page listener (over the read-only CDP channel); afterwards the report's
+adapter installs a passive page listener (over the read-only CDP channel) and registers it for every document the
+page loads after that — a site that reloads or navigates mid-step takes its listeners away with the old document, and
+the step would report that the page received nothing. Afterwards the report's
 `result.ai.actions` lists what the page actually received: clicks with a stable selector, role and name, typing with
 only the length, and non-printing keys such as Enter or Tab. When the step passed and the page received exactly one
 click, that click is offered as `result.ai.learned`.

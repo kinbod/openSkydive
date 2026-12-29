@@ -216,6 +216,24 @@ class BrowserCdp:
         self._console: list[str] = []
         self._network: list[str] = []
         self._pending_events: list[dict[str, Any]] = []
+        self._recorder_hook = False
+
+    def record_in_new_documents(self, source: str) -> bool:
+        """Run this script at the start of every document this tab loads, not only the one open now.
+
+        A page that reloads or navigates mid-step takes its listeners and its window with it, and every
+        action after that is unseen: against a real site the recorder caught a click made before the
+        reload and nothing after it.
+        """
+        if self._recorder_hook:
+            return True
+        try:
+            self._send("Page.enable", {})
+            self._send("Page.addScriptToEvaluateOnNewDocument", {"source": source})
+        except Exception:
+            return False
+        self._recorder_hook = True
+        return True
 
     def _http_json(self, path: str) -> Any:
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=self.timeout) as response:
@@ -751,10 +769,16 @@ class ComputerUseBrowser:
 
     # page-action recorder for ai steps (see page_recorder.py)
     def start_recording(self) -> None:
-        """Install the passive page listener; a later take_recorded_actions() returns what the page received."""
+        """Install the passive page listener; a later take_recorded_actions() returns what the page received.
+
+        Drained first so a new step starts clean, and registered for the documents this tab has not loaded
+        yet: a page that reloads mid-step would otherwise stop being watched from that moment on.
+        """
         if self._cdp is None:
             return
         with contextlib.suppress(Exception):
+            self._cdp.evaluate(page_recorder.TAKE)
+            self._cdp.record_in_new_documents(page_recorder.INSTALL)
             self._cdp.evaluate(page_recorder.INSTALL)
 
     def take_recorded_actions(self) -> list[dict[str, Any]]:

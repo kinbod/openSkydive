@@ -261,6 +261,25 @@ def test_a_real_click_and_typing_are_recorded_on_their_page(browser, site):
 
 
 @DRIVER
+def test_the_recorder_survives_a_page_that_changes_document_mid_step(browser, site):
+    """A real site reloads or navigates while a step runs, and the page listener dies with its document.
+
+    The refresh's own key lands in the first document and the page becomes a new one; the key after it can
+    only be seen if the new document is watched too. Before this fix the second key was simply lost, which is
+    why an ai step on a site that reloads reported no actions at all.
+    """
+    browser.goto(f"{site}/login")
+    browser.start_recording()
+    browser.refresh()
+    browser.wait(1.0)
+    browser.press("Enter")
+    actions = browser.take_recorded_actions()
+    keys = [item.get("key") for item in actions if item.get("kind") == "press"]
+    assert "F5" in keys, f"what the page saw before it changed document was not taken over: {actions}"
+    assert "Enter" in keys, f"the new document had no listener: {actions}"
+
+
+@DRIVER
 def test_coverage_names_the_controls_a_page_showed_and_never_touched(browser, site):
     browser.goto(f"{site}/login")
     coverage = ElementCoverage()

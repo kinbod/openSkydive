@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from openskydive_bridge.testing import page_recorder
 from openskydive_bridge.testing.actor import BridgeAgentActor, ChatCompletionsBrain
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
 from openskydive_bridge.testing.computer_use_browser import BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree
@@ -676,18 +677,29 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         def __init__(self, port, computer=None):
             super().__init__(port, computer)
             self.expressions: list[str] = []
-            self.page_records = [
+            self.new_document_scripts: list[str] = []
+            self.page_records: list[dict] = []
+            # What the page will receive while the step runs. Typing the same field twice is one action of
+            # the longest length, and only its length is kept.
+            self.pending = [
                 {"kind": "click", "selector": "#login", "tag": "a", "role": "link", "name": "Login"},
                 {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": "3"},
                 {"kind": "type", "selector": "#q", "tag": "input", "role": "textbox", "name": "Search", "valueLength": "7"},
                 {"kind": "press", "key": "Enter"},
             ]
 
+        def record_in_new_documents(self, source):
+            self.new_document_scripts.append(source)
+            return True
+
         def evaluate(self, expression):
             self.expressions.append(expression)
-            if "slice()" in expression:
+            if "slice()" in expression:  # TAKE: hand over what the page saw since the last read
                 records, self.page_records = self.page_records, []
                 return json.dumps(records)
+            if "addEventListener" in expression:  # INSTALL: from here the page receives the step's actions
+                self.page_records = list(self.pending)
+                return "installed"
             return "installed"
 
     computer = FakeComputer()
@@ -709,6 +721,51 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
         ]
         assert adapter.take_recorded_actions() == []
         assert any("__openskydiveRecorder" in expression for expression in adapter._cdp.expressions)
+        # A step's page can reload at any moment, and the listener dies with its document: the same script is
+        # registered so every document this tab loads from now on is watched too.
+        assert adapter._cdp.new_document_scripts == [page_recorder.INSTALL]
+    finally:
+        adapter.close()
+
+
+def test_a_new_document_takes_over_what_the_one_before_saw():
+    # A page that reloads mid-step loses window.__openskydiveRecorder. Installing again must not throw away
+    # what the earlier document had already written down, or the step reports fewer actions than it caused.
+    after_reset = page_recorder.INSTALL.split("return 'reset';", 1)[1]
+    assert "JSON.parse(sessionStorage.getItem" in after_reset, "the new document does not read back the stored records"
+    assert "removeItem" not in after_reset, "installing on a new document discards what the page already saw"
+
+
+def test_recording_is_registered_before_the_current_document_is_installed():
+    class WatchingCdp(FakeCdp):
+        def __init__(self, port, computer=None):
+            super().__init__(port, computer)
+            self.seen: list[str] = []
+            self.registered = 0
+
+        def record_in_new_documents(self, source):
+            self.registered += 1
+            self.seen.append("register")
+            return True
+
+        def evaluate(self, expression):
+            self.seen.append("evaluate")
+            return "[]"
+
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=FakeComputer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: WatchingCdp(port),
+    )
+    adapter.start()
+    try:
+        adapter.start_recording()
+        # Drain, then register, then install: installing first would leave the records of a document that
+        # arrives between the two unwatched.
+        assert adapter._cdp.seen == ["evaluate", "register", "evaluate"], adapter._cdp.seen
+        assert adapter._cdp.registered == 1
+        adapter.start_recording()
+        assert adapter._cdp.registered == 2, "the adapter asks each step; BrowserCdp is what keeps it to one registration"
     finally:
         adapter.close()
 

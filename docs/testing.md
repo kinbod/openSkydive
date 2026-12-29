@@ -145,7 +145,9 @@ when an artifact sink is configured, still runs `teardown` after failures/timeou
 failures as non-fatal.
 
 An `ai` step is driven by the desktop agent, so the engine cannot see which element it used. Before the step the
-browser adapter installs a passive page listener (through the read-only CDP channel); after the step the report's
+browser adapter installs a passive page listener (through the read-only CDP channel) and registers it for every
+document the page loads from then on: a site that reloads or navigates mid-step takes its listeners with the old
+document, and the step would otherwise report that the page received nothing. After the step the report's
 `result.ai.actions` lists what the page received: clicks with a stable selector, role and name, typing with only
 the length of the field's value, and non-printing keys such as Enter or Tab. When the step passed and the page
 received exactly one click, `result.ai.learned` holds that click as `{target: {selector, fallback}}`.

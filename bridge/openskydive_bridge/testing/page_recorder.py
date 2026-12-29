@@ -76,8 +76,10 @@ INSTALL = (
     + "\n    try { sessionStorage.removeItem(KEY); } catch (e) {}"
     + "\n    return 'reset';"
     + "\n  }"
-    + "\n  const records = [];"
-    + "\n  // Kept in sessionStorage too, so a click that navigates away is still recorded when the next document is asked."
+    + "\n  // A page that navigates or reloads mid-step loses its listeners and its window: what the earlier"
+    + "\n  // document saw is only kept if the new one takes it over, so this adopts it instead of starting empty."
+    + "\n  let records = [];"
+    + "\n  try { records = JSON.parse(sessionStorage.getItem(KEY) || '[]') || []; } catch (e) { records = []; }"
     + "\n  const keep = () => { try { sessionStorage.setItem(KEY, JSON.stringify(records)); } catch (e) {} };"
     + "\n  const push = (record) => { records.push(record); keep(); };"
     + _HELPERS
@@ -94,7 +96,7 @@ INSTALL = (
     + "\n    if (e.key.length !== 1) push({kind: 'press', key: e.key, url: location.href});"
     + "\n  }, true);"
     + "\n  window.__openskydiveRecorder = records;"
-    + "\n  try { sessionStorage.removeItem(KEY); } catch (e) {}"
+    + "\n  keep();"
     + "\n  return 'installed';"
     + "\n})()"
 )
