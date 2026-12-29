@@ -820,6 +820,30 @@ def test_ai_step_records_the_actions_the_page_received_and_learns_a_target():
     assert browser.take_recorded_actions() == []  # the engine took them
 
 
+def test_an_ai_step_that_recorded_nothing_says_why_the_page_saw_nothing():
+    # An empty action list reads as "the agent did nothing", and people believe it. When the page can say
+    # what happened to the listener, that answer belongs in the report next to the empty list.
+    class SilentBrowser(FakeBrowser):
+        def take_recorded_actions(self):
+            return []
+
+        def recording_state(self):
+            return {"cdp": True, "listener": False, "page": "https://site.test/"}
+
+    outcome = CaseRunner(SilentBrowser(), actor=FakeActor()).run(
+        load_case("id: ai-silent\nname: s\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
+    )
+    assert outcome.steps[0]["result"]["ai"]["recorder"] == {"cdp": True, "listener": False, "page": "https://site.test/"}
+
+    # An adapter that cannot answer adds nothing, rather than an empty excuse.
+    quiet = FakeBrowser()
+    quiet.page_actions = []
+    plain = CaseRunner(quiet, actor=FakeActor()).run(
+        load_case("id: ai-quiet\nname: q\nsteps:\n  - id: do\n    action: ai\n    instruction: Sign in\n")
+    )
+    assert "recorder" not in plain.steps[0]["result"]["ai"]
+
+
 def test_ai_step_without_a_recorder_or_with_more_than_one_action_learns_nothing():
     plain = FakeBrowser()
     # A click and then typing is not one deterministic action, so nothing is offered to keep.

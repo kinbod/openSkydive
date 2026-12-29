@@ -166,6 +166,18 @@ def take_recorded_actions(browser: BrowserApp) -> list[dict[str, Any]]:
         return []
 
 
+def recording_state(browser: BrowserApp) -> dict[str, Any]:
+    """Why an adapter recorded nothing, as far as it knows. Adapters that cannot say answer nothing."""
+    ask = getattr(browser, "recording_state", None)
+    if not callable(ask):
+        return {}
+    try:
+        found = ask()
+        return dict(found) if isinstance(found, Mapping) else {}
+    except Exception:
+        return {}
+
+
 class ArtifactSink(Protocol):
     def add(
         self,

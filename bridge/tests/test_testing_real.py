@@ -770,6 +770,41 @@ def test_recording_is_registered_before_the_current_document_is_installed():
         adapter.close()
 
 
+def test_a_blank_recording_says_what_the_page_could_answer():
+    # An empty action list is not an answer: the report has to say whether the page had no listener, held
+    # nothing, or could not be reached at all.
+    class SilentCdp(FakeCdp):
+        def evaluate(self, expression):
+            if "slice()" in expression:
+                return "[]"
+            if "typeof window.__openskydiveRecorder" in expression:
+                return "undefined"
+            if "sessionStorage.getItem" in expression:
+                return None
+            if "location.href" in expression:
+                return "https://2048game.com/"
+            return "installed"
+
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=FakeComputer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: SilentCdp(port),
+    )
+    adapter.start()
+    try:
+        assert adapter.take_recorded_actions() == []
+        assert adapter.recording_state() == {
+            "cdp": True, "page": "https://2048game.com/", "listener": False, "stored": 0,
+        }
+    finally:
+        adapter.close()
+
+
+def test_a_recording_without_a_cdp_channel_names_the_channel():
+    adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
+    assert adapter.recording_state()["cdp"] is False
+
+
 def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
     class PointCdp(BrowserCdp):
         def evaluate(self, expression):

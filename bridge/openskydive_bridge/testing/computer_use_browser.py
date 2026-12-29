@@ -789,6 +789,25 @@ class ComputerUseBrowser:
         except Exception:
             return []
 
+    def recording_state(self) -> dict[str, Any]:
+        """Why a step recorded nothing, as the page itself says it.
+
+        An empty list blames the agent; it is more often the channel. This is what the report shows when an
+        ai step's actions come back empty, so the reason is read once, here, instead of guessed later.
+        """
+        if self._cdp is None:
+            return {"cdp": False, "reason": "no read-only CDP connection to this browser"}
+        try:
+            stored = self._cdp.evaluate("sessionStorage.getItem('__openskydiveRecords')")
+            return {
+                "cdp": True,
+                "page": str(self._cdp.evaluate("location.href") or "")[:160],
+                "listener": self._cdp.evaluate("typeof window.__openskydiveRecorder") == "object",
+                "stored": len(json.loads(stored)) if isinstance(stored, str) and stored else 0,
+            }
+        except Exception as error:  # the answer the person needs is why there is no answer
+            return {"cdp": True, "reason": f"the page could not be asked: {type(error).__name__}"}
+
     def list_interactive_elements(self) -> list[dict[str, Any]]:
         """What a person could operate on the page right now, for a heal suggestion to choose from."""
         if self._cdp is None:

@@ -150,7 +150,10 @@ document the page loads from then on: a site that reloads or navigates mid-step 
 document, and the step would otherwise report that the page received nothing. After the step the report's
 `result.ai.actions` lists what the page received: clicks with a stable selector, role and name, typing with only
 the length of the field's value, and non-printing keys such as Enter or Tab. When the step passed and the page
-received exactly one click, `result.ai.learned` holds that click as `{target: {selector, fallback}}`.
+received exactly one click, `result.ai.learned` holds that click as `{target: {selector, fallback}}`. When the step
+recorded nothing, `result.ai.recorder` says what the page could answer — whether the CDP channel was there, whether
+its listener was in the current document, and how many records the page held — so an empty list is not read as
+"the agent did nothing".
 
 The desktop report lists these as **Learned from this run** with a **Keep as click target** button, which writes
 the target into the step as a `learned` block (the step editor can forget it again):

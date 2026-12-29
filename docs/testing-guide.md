@@ -375,6 +375,7 @@ whether that flow matters — that part is yours.
 | `unknown testing fixture` | The desktop runner registers no fixtures, see 5.8 |
 | The `ai` step or exploration does nothing | No model configured, or the key is not accepted; check openSkydive's settings |
 | Clicks land somewhere else | The runner scales page coordinates into device pixels for scaled displays; if a point is still wrong, prefer `selector` or `role` over `point` |
+| An `ai` step reports the page received nothing | Read `result.ai.recorder` in the report: `cdp: false` means there is no read-only CDP connection, `listener: false` means the page changed document and the listener is not in the new one, and a `stored` count with no actions means the read-back failed |
 | Target not found | Read **suggested** in the report and press **Use suggested target**; or add `retries` and a `fallback` |
 | The words are on the page but the check says no | `visibleText` already falls back to rendered text; if it still fails, use `elementVisible` with a `selector` |
 | Want it in CI | Do not: it opens a real window and sends real input. CI runs the unit tests and the cross-process contract test |

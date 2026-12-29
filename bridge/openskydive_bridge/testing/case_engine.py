@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urljoin, urlsplit
 
-from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observation, start_recording, take_recorded_actions
+from .browser import AiActor, ArtifactSink, BrowserApp, ElementMatch, Observation, recording_state, start_recording, take_recorded_actions
 from .case_model import Check, Locator, Step, TestCase, substitute
 from .coverage import ElementCoverage
 from .locators import LocatorError, resolve_target
@@ -420,6 +420,9 @@ class CaseRunner:
                     start_recording(browser)
                     acted = self.actor.act(step.instruction, observation, context=[case.name, case.description])
                     actions = take_recorded_actions(browser)
+                    # An empty list reads as "the agent did nothing", which is usually untrue: when the page
+                    # can say why it saw nothing, the report says it, so the channel is named instead of the actor blamed.
+                    recorder = recording_state(browser) if not actions else {}
                     if self.coverage is not None:
                         self.coverage.operated_actions(observation.url, actions)
                     calls += acted.model_calls
@@ -434,6 +437,7 @@ class CaseRunner:
                         "replayed": False,
                         **({"replay_error": replay_error} if replay_error is not None else {}),
                         "actions": actions,
+                        **({"recorder": recorder} if recorder else {}),
                         "learned": _learned_from_actions(actions) if acted.ok else None,
                     }
                     if not acted.ok:

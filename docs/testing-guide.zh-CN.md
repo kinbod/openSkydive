@@ -297,6 +297,7 @@ docker compose exec backend openskydive-backend-manage create-project --id my-pr
 | `fixture` 步骤报 unknown testing fixture | 桌面运行器没有注册任何夹具，见 5.8 |
 | AI 步骤或探索毫无反应 | 模型没配置或密钥无效；检查 openSkydive 设置里的模型 |
 | 点击落在别处 | 高分屏下运行器会把页面坐标换算成设备像素；若仍偏，改用 `selector` 或 `role` 定位，别用 `point` |
+| AI 步骤报告页面没收到任何动作 | 看报告里的 `result.ai.recorder`：`cdp: false` 是没连上只读 CDP；`listener: false` 是页面换了文档后监听器没在；`stored` 有数而 `actions` 为空，是取回那一步出了问题 |
 | 找不到目标 | 看报告里的 **建议改为**，点 **使用建议的目标**；或者给步骤加 `retries` 和 `fallback` |
 | 明明页面上有这段文字，断言却说没有 | `visibleText` 已经会回退去读渲染文本；仍失败时改用 `elementVisible` + `selector` |
 | 想放进 CI | 不建议：它开真实窗口、发真实输入。CI 只跑单元测试和跨进程契约测试 |
