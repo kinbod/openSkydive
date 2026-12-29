@@ -612,6 +612,23 @@ describe("the live runner events", () => {
   });
 });
 
+describe("the testing window's look", () => {
+  it("styles every part the view builds", () => {
+    // The shared stylesheet paints the bar's glass: white text on a transparent body that cannot scroll. A view it
+    // never names therefore opens as white labels on a white page, which is what the testing window did until every
+    // class it emits was checked against the stylesheet.
+    const css = readFileSync(resolve(__dirname, "../src/styles/glass.css"), "utf8");
+    expect(css).toContain('[data-view="testing"]');
+    const view = readFileSync(resolve(__dirname, "../src/testing/testingView.ts"), "utf8");
+    const named = [...view.matchAll(/class(?:Name)?[:=]\s*"([a-z0-9 -]+)"/g)]
+      .flatMap((match) => (match[1] ?? "").split(" "))
+      .filter((name) => name.startsWith("testing-"));
+    expect(named.length).toBeGreaterThan(10);
+    const missing = [...new Set(named)].filter((name) => !css.includes(`.${name}`));
+    expect(missing).toEqual([]);
+  });
+});
+
 describe("the allowed-origins field", () => {
   it("shows the shape it actually accepts", () => {
     // A bare "127.0.0.1:8080" names no origin, and the run then refuses every page without saying why the entry failed.

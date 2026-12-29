@@ -896,3 +896,60 @@ button[data-missed] { outline: 2px solid var(--amber); outline-offset: 1px; anim
 
 .settings .ui-language { display: grid; gap: 6px; margin: 16px 10px 0; font-size: 12px; color: #505663; }
 .settings .ui-language select { width: 100%; padding: 6px 8px; font: inherit; font-size: 13px; color: #1c1e24; background: white; border: 1px solid #cbd0db; border-radius: 7px; }
+
+/* ---- the testing window --------------------------------------------------- */
+/* A workbench like settings, not the bar's glass: the shared `:root { color: #fff }` and
+   `body { overflow: hidden }` would put white labels on a white page and clip the case list, so this
+   view says its own background, colour and scroll, exactly as settings and welcome do. */
+[data-view="testing"] body {
+  overflow: auto;
+  background: #f5f6f8;
+  color: #1c1e24;
+  user-select: text;
+  -webkit-user-select: text;
+}
+[data-view="testing"] { color: #1c1e24; overflow-y: auto; }
+.testing-view { display: grid; gap: 14px; max-width: 1080px; margin: 0 auto; padding: 18px 20px 44px; }
+.testing-sidebar, .testing-editor, .testing-session-host, .testing-report {
+  background: #fff; border: 1px solid #dfe3ea; border-radius: 10px; padding: 14px 16px;
+}
+.testing-sidebar h1 { font-size: 15px; font-weight: 650; margin: 0 0 2px; }
+.testing-sidebar h2, .testing-editor h2, .testing-session h2, .testing-report h3 { font-size: 14px; margin: 0 0 10px; }
+.testing-report h4 { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #505663; margin: 16px 0 6px; }
+.testing-view button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cbd0db; border-radius: 7px; background: #fff; color: #1c1e24; cursor: pointer; }
+.testing-view button:hover:not([disabled]) { background: #f0f2f6; }
+.testing-view button[disabled] { opacity: 0.5; cursor: default; }
+.testing-view button.active { background: #1c1e24; border-color: #1c1e24; color: #fff; }
+.testing-view button.testing-start { background: #1c1e24; border-color: #1c1e24; color: #fff; font-weight: 600; }
+.testing-view button.testing-start:hover:not([disabled]) { background: #2a2d36; }
+.testing-view button.testing-stop { color: #b3261e; border-color: #e3b5b1; }
+.testing-field { display: grid; gap: 4px; font-size: 12px; color: #505663; min-width: 150px; }
+.testing-field input, .testing-field select, .testing-field textarea {
+  font: inherit; font-size: 13px; color: #1c1e24; background: #fff; border: 1px solid #cbd0db; border-radius: 7px; padding: 6px 8px;
+}
+.testing-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.testing-inline { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #505663; }
+.testing-import, .testing-report input[type="file"] { font-size: 12px; color: #505663; margin: 8px 0; }
+.testing-case-list { display: grid; gap: 4px; margin: 10px 0; }
+.testing-case-list button { text-align: left; }
+.testing-status { font-size: 12px; color: #505663; margin: 10px 0 0; }
+.testing-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.testing-form { display: grid; gap: 12px; }
+.testing-steps { display: grid; gap: 8px; margin-top: 12px; }
+.testing-step { display: grid; gap: 8px; border: 1px solid #e3e7ee; border-radius: 8px; padding: 10px 12px; background: #fafbfc; }
+.testing-locator, .testing-check { display: grid; gap: 8px; }
+.testing-checks { display: grid; gap: 6px; margin-top: 6px; font-size: 12px; color: #505663; }
+.testing-yaml {
+  width: 100%; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px;
+  line-height: 1.5; color: #1c1e24; background: #fff; border: 1px solid #cbd0db; border-radius: 8px; padding: 10px 12px;
+}
+.testing-error { font-size: 12px; color: #b3261e; white-space: pre-wrap; margin: 8px 0 0; }
+.testing-log {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap;
+  background: #12141a; color: #e6e9f0; border-radius: 8px; padding: 10px 12px; max-height: 240px; overflow: auto; margin: 0 0 12px;
+}
+.testing-findings, .testing-learned { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: 13px; }
+.testing-coverage-pages, .testing-model-calls { display: grid; gap: 6px; }
+.testing-coverage, .testing-model-io { border: 1px solid #e3e7ee; border-radius: 8px; padding: 8px 10px; background: #fafbfc; font-size: 13px; }
+.testing-coverage summary, .testing-model-io summary { cursor: pointer; }
+.testing-coverage pre, .testing-model-io pre { font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
