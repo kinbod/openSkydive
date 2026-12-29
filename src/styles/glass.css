@@ -933,9 +933,12 @@ button[data-missed] { outline: 2px solid var(--amber); outline-offset: 1px; anim
 .testing-sidebar h2, .testing-editor h2, .testing-session h2, .testing-report h3 { font-size: 14px; margin: 0 0 10px; }
 .testing-report h4 { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #505663; margin: 16px 0 6px; }
 .testing-view button { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #cbd0db; border-radius: 7px; background: #fff; color: #1c1e24; cursor: pointer; }
-.testing-view button:hover:not([disabled]) { background: #f0f2f6; }
+.testing-view button:hover:not([disabled]):not(.active) { background: #f0f2f6; }
 .testing-view button[disabled] { opacity: 0.5; cursor: default; }
 .testing-view button.active { background: #1c1e24; border-color: #1c1e24; color: #fff; }
+/* The hover rule above is more specific than a plain `.active`, so the selected item needs its own: without it a
+   hovered case button keeps white text on a near-white background, which reads as an empty row. */
+.testing-view button.active:hover:not([disabled]) { background: #2a2d36; border-color: #2a2d36; color: #fff; }
 .testing-view button.testing-start { background: #1c1e24; border-color: #1c1e24; color: #fff; font-weight: 600; }
 .testing-view button.testing-start:hover:not([disabled]) { background: #2a2d36; }
 .testing-view button.testing-stop { color: #b3261e; border-color: #e3b5b1; }
