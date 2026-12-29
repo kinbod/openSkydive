@@ -794,6 +794,8 @@ def test_a_blank_recording_says_what_the_page_could_answer():
                 return "[]"
             if "typeof window.__openskydiveRecorder" in expression:
                 return "undefined"
+            if "|| []).length" in expression:
+                return 0
             if "sessionStorage.getItem" in expression:
                 return None
             if "location.href" in expression:
@@ -809,10 +811,17 @@ def test_a_blank_recording_says_what_the_page_could_answer():
     try:
         assert adapter.take_recorded_actions() == []
         assert adapter.recording_state() == {
-            "cdp": True, "page": "https://2048game.com/", "listener": False, "stored": 0,
+            "cdp": True, "page": "https://2048game.com/", "listener": False, "live": 0, "stored": 0,
         }
     finally:
         adapter.close()
+
+
+def test_the_read_back_prefers_whichever_list_the_page_actually_filled():
+    # A real run showed the page holding five records while the document's own list was empty, and the read
+    # trusted only the list. The script must weigh both, and this holds that shape.
+    assert "live.length >= stored.length ? live : stored" in page_recorder.TAKE
+    assert "live" in page_recorder.TAKE and "stored" in page_recorder.TAKE
 
 
 def test_a_recording_without_a_cdp_channel_names_the_channel():

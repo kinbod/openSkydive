@@ -819,6 +819,7 @@ class ComputerUseBrowser:
                 "cdp": True,
                 "page": str(self._cdp.evaluate("location.href") or "")[:160],
                 "listener": self._cdp.evaluate("typeof window.__openskydiveRecorder") == "object",
+                "live": self._cdp.evaluate("(window.__openskydiveRecorder || []).length") or 0,
                 "stored": len(json.loads(stored)) if isinstance(stored, str) and stored else 0,
             }
         except Exception as error:  # the answer the person needs is why there is no answer

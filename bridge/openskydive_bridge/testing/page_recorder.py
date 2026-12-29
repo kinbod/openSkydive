@@ -104,12 +104,14 @@ INSTALL = (
 TAKE = r"""
 (() => {
   const KEY = '__openskydiveRecords';
-  let records = window.__openskydiveRecorder;
-  if (!records) {
-    try { records = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) { records = []; }
-  }
-  const taken = records.slice();
-  records.length = 0;
+  let stored = [];
+  try { stored = JSON.parse(sessionStorage.getItem(KEY) || '[]') || []; } catch (e) { stored = []; }
+  // The in-memory list is the fast path, but a page can hold records the current document's list never saw:
+  // a same-origin frame, or a document that arrived between the write and this read. Reading only the list
+  // reported an empty step while the page still had the actions, so whichever holds more is the page's answer.
+  const live = Array.isArray(window.__openskydiveRecorder) ? window.__openskydiveRecorder : [];
+  const taken = (live.length >= stored.length ? live : stored).slice();
+  live.length = 0;
   try { sessionStorage.removeItem(KEY); } catch (e) {}
   return JSON.stringify(taken);
 })()
