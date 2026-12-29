@@ -250,8 +250,9 @@ describe("testing desktop view", () => {
     const labels = [...root.querySelectorAll("label.testing-field")];
     const visualField = labels.find((label) => label.firstElementChild?.textContent === "Visual description");
     expect(visualField).toBeDefined();
-    // The runner cannot resolve a visual target on its own, and the editor says so instead of letting it fail silently.
-    expect(root.textContent).toContain("needs the local locate model");
+    // A visual target goes to the optional local model, and the editor says so instead of letting the step fail silently.
+    expect(root.textContent).toContain("local locate model");
+    expect(root.textContent).toContain("optional");
     const input = visualField!.querySelector("input") as HTMLInputElement;
     input.value = "blue submit button";
     input.dispatchEvent(new Event("input"));

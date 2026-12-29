@@ -39,10 +39,12 @@ The Python engine stays adapter-based: `BrowserApp` performs real browser GUI op
 performs free-form instructions/visual judgments. `ComputerUseBrowser` backs `BrowserApp` with the real
 `computer_use.Computer` SDK in a dedicated Chrome/Edge window; `text`/`role` locators resolve through the
 accessibility tree and click/type through real input, `selector` uses an optional read-only CDP connection for
-the element's viewport coordinates (then a real GUI click), and `visual` needs an injected `visual_locator`
-callback. The shipped runner wires none: a visual target then fails with the reason in the step's locator attempts
-(rather than as a button nobody looked for), and the case editor says a visual target needs the local locate model,
-so a fallback locator is what makes such a step work today. The viewport point is scaled into the window image
+the element's viewport coordinates (then a real GUI click), and `visual` takes an injected `visual_locator`
+callback. The shipped runner injects one backed by the local locate model (`testing/visual.py`): the same backend
+and the same confidence floor as the agent's `locate` tool, picked and loaded at the first visual lookup so a
+session that uses none pays nothing. Where that model cannot run, the step fails with the reason in its locator
+attempts (rather than as a button nobody looked for), and the case editor says a visual target needs the optional
+local model, so a fallback locator is what makes such a step work without it. The viewport point is scaled into the window image
 before the click, because the image arrives in device pixels while the page reports CSS ones: on a 200% display that
 is a factor of two, and the mapping was measured from a real page rather than assumed. File inputs can be set through read-only CDP
 when the step uses a `selector` locator; native file pickers otherwise raise a clear error. Downloads are picked

@@ -144,7 +144,7 @@ teardown: []
 | `{ text: Login, exact: true, nth: 0 }` | 按可见文字。默认忽略大小写，因为 CSS 能把 "Score" 显示成 "SCORE" |
 | `{ role: button, name: Sign in }` | 按可访问角色加名称 |
 | `{ selector: "#login" }` | CSS 选择器；通过只读 CDP 拿到元素在视口里的坐标，再真实点击 |
-| `{ visual: 红色圆角按钮 }` | **当前运行器没有接入视觉定位模型**，单独用它一定会失败，必须配 `fallback` |
+| `{ visual: 红色圆角按钮 }` | 由**本地 locate 模型**看图给点（和 agent 的 `locate` 工具同一个模型，同一个可信度下限）。这个模型是可选组件：本机跑不动时这一步会带上原因失败，所以建议同时配 `fallback` |
 | `{ point: { x: 0.5, y: 0.8 } }` | 归一化坐标，0 到 1 |
 
 ### 5.3 断言
@@ -292,7 +292,7 @@ docker compose exec backend openskydive-backend-manage create-project --id my-pr
 | 窗口提示“当前构建尚未接入测试运行器” | 这个构建旁边没有 Python 运行器。安装版自带；从源码运行时先执行 `scripts/setup-agent.ps1` 或 `setup-agent.sh` 把 bridge 装好。用例仍能保存和导出 YAML |
 | 报 `allowed origins need a scheme` | 白名单某一行缺协议，改成 `http://host:port` |
 | 步骤显示 Refused | 命中风险词。确认安全后在会话里打开 **允许风险操作**，或者改写步骤措辞 |
-| `visual` 定位一定失败 | 运行器没有接视觉定位模型；给这一步加 `fallback`（`selector` / `role` / `text`） |
+| `visual` 定位失败 | 本机没有能跑的本地 locate 模型（要 GPU，或显式设 `OPENSKYDIVE_LOCATE_DEVICE=cpu`，并放好权重）。报告里写明原因；给这一步加 `fallback`（`selector` / `role` / `text`），或按[本地模型](local-model.md)装好模型 |
 | `upload` 步骤报错 | 它的 `target` 必须用 `selector` 定位，才能走只读 CDP 绕开原生文件选择框 |
 | `fixture` 步骤报 unknown testing fixture | 桌面运行器没有注册任何夹具，见 5.8 |
 | AI 步骤或探索毫无反应 | 模型没配置或密钥无效；检查 openSkydive 设置里的模型 |

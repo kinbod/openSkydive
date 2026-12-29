@@ -870,6 +870,86 @@ def test_a_viewport_point_on_a_plain_display_stays_where_it_was():
     assert found == (24, 17)
 
 
+def _png(width: int, height: int) -> bytes:
+    """A real picture, because the locator reads it the way the adapter's screenshot is read."""
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (10, 20, 30)).save(out, "PNG")
+    return out.getvalue()
+
+
+def test_the_local_visual_locator_gives_a_point_the_page_can_use():
+    from openskydive_bridge.locate_model import Located
+    from openskydive_bridge.testing.visual import local_visual_locator
+
+    asked = []
+
+    class Backend:
+        name = "fake-locate"
+
+        def locate(self, image, description):
+            asked.append(description)
+            return Located(image.width * 0.25, image.height * 0.75, 0.9)
+
+    locate = local_visual_locator({}, choose=lambda env: Backend())
+    x, y = locate("the red button", _png(400, 200))
+    assert (round(x, 3), round(y, 3)) == (0.25, 0.75), "the model answers in pixels, the adapter works in fractions"
+    # The model is a GUI actor: it was asked to click things, so a description becomes that kind of sentence.
+    assert asked == ["click the red button"], asked
+
+
+def test_a_visual_answer_the_model_is_not_sure_about_is_no_target():
+    from openskydive_bridge.locate_model import Located
+    from openskydive_bridge.testing.visual import local_visual_locator
+
+    class Guesser:
+        def locate(self, image, description):
+            return Located(10, 10, 0.4)
+
+    # The floor is the same one the agent's own locate tool uses, so a case cannot believe a point the
+    # agent would refuse.
+    locate = local_visual_locator({"OPENSKYDIVE_LOCATE_MIN_SCORE": "0.5"}, choose=lambda env: Guesser())
+    assert locate("the red button", _png(100, 100)) is None
+    sure = local_visual_locator({"OPENSKYDIVE_LOCATE_MIN_SCORE": "0.3"}, choose=lambda env: Guesser())
+    assert sure("the red button", _png(100, 100)) is not None
+
+
+def test_a_machine_that_cannot_run_the_model_says_why_instead_of_blaming_the_page():
+    from openskydive_bridge.locate_model import Unavailable
+    from openskydive_bridge.testing.visual import local_visual_locator
+
+    locate = local_visual_locator({}, choose=lambda env: Unavailable("no GPU, and the CPU is not asked for"))
+    with pytest.raises(RuntimeError, match="no GPU, and the CPU is not asked for"):
+        locate("the red button", _png(10, 10))
+
+
+def test_the_runner_hands_the_browser_a_visual_locator(tmp_path, monkeypatch):
+    # A visual target was a dead end in a real run because nothing wired the local model to the adapter.
+    from openskydive_bridge.testing import computer_use_browser, runner
+
+    built = {}
+
+    class StandingIn:
+        def __init__(self, **kwargs):
+            built.update(kwargs)
+
+    monkeypatch.setattr(computer_use_browser, "ComputerUseBrowser", StandingIn)
+
+    def no_actor(env):
+        # The browser is built first: this ends the run before anything could open a window.
+        raise RuntimeError("only what the browser was given matters here")
+
+    request = {
+        "casesYaml": "version: 1\nid: c\nname: c\nbaseUrl: http://127.0.0.1:8080\nsteps:\n  - action: goto\n    url: /\n",
+        "session": {"mode": "cases", "allowedOrigins": "http://127.0.0.1:8080"},
+    }
+    runner.run_session(request, tmp_path, env={}, actor_factory=no_actor)
+    assert callable(built.get("visual_locator")), built
+
+
 def test_a_visual_locator_without_a_visual_model_names_the_missing_piece():
     adapter = ComputerUseBrowser(
         browser="chrome",

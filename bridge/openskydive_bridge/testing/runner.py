@@ -131,8 +131,13 @@ def run_session(
 
     if browser_factory is None:
         from .computer_use_browser import ComputerUseBrowser
+        from .visual import local_visual_locator
 
-        browser_factory = lambda _session: ComputerUseBrowser(browser=browser_name, profile=profile_name)
+        # A visual target is looked for by the same local model the agent's locate tool uses, when this machine can
+        # run it. Without it the adapter says so at the step, rather than reporting a button nobody tried to find.
+        browser_factory = lambda _session: ComputerUseBrowser(
+            browser=browser_name, profile=profile_name, visual_locator=local_visual_locator(env)
+        )
     try:
         browser = browser_factory(session)
         if actor_factory is None:

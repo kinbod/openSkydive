@@ -166,7 +166,7 @@ A `target` names exactly one kind, and may carry a `fallback` list (tried in ord
 | `{ text: Login, exact: true, nth: 0 }` | Visible words. Case-insensitive unless `exact: true`, because CSS can show "Score" as "SCORE" |
 | `{ role: button, name: Sign in }` | Accessible role plus name |
 | `{ selector: "#login" }` | CSS selector; the element's viewport coordinates come from a read-only CDP connection, then a real click |
-| `{ visual: the red rounded button }` | **The shipped runner wires no visual locator**, so this alone always fails; give it a `fallback` |
+| `{ visual: the red rounded button }` | The **local locate model** looks at the picture and answers a point — the same model, and the same confidence floor, as the agent's `locate` tool. That model is optional: where it cannot run, the step fails with the reason, so give it a `fallback` as well |
 | `{ point: { x: 0.5, y: 0.8 } }` | Normalized coordinates, 0 to 1 |
 
 ### 5.3 Checks
@@ -368,7 +368,7 @@ whether that flow matters — that part is yours.
 | The window says "The testing runner is not connected in this build" | No bridge runner sits next to this build. An installed build ships one; from a source checkout run `scripts/setup-agent.ps1` or `setup-agent.sh` first. Cases still save locally and export as YAML |
 | `allowed origins need a scheme` | One origin line has no scheme; write `http://host:port` |
 | A step shows Refused | It matched a risky word. Turn on **Allow risky actions** once you are sure, or reword the step |
-| A `visual` locator always fails | The runner wires no visual locator; give the step a `fallback` (`selector` / `role` / `text`) |
+| A `visual` step fails | No local locate model can run on this machine: it wants a GPU (or `OPENSKYDIVE_LOCATE_DEVICE=cpu`) plus the weights. The report says why; give the step a `fallback` (`selector` / `role` / `text`), or set the model up per [the local model](local-model.md) |
 | An `upload` step errors | Its `target` must use a `selector` locator, so the file goes in over read-only CDP |
 | `unknown testing fixture` | The desktop runner registers no fixtures, see 5.8 |
 | The `ai` step or exploration does nothing | No model configured, or the key is not accepted; check openSkydive's settings |

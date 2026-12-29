@@ -212,6 +212,31 @@ def test_the_tree_marks_the_password_field(browser):
 
 
 @DRIVER
+def test_a_visual_target_goes_to_the_local_model_when_this_machine_can_run_it(browser):
+    """The runner hands the adapter a visual locator backed by the local model; this asks the real one.
+
+    It skips with the model's own reason where the machine cannot run it, so the check says what was not
+    tried rather than passing quietly. The tolerance is a fraction of the viewport: the model answers a
+    point, not an element, and a field on a plain form is the easiest thing it is asked to find.
+    """
+    from openskydive_bridge.locate_model import Unavailable, choose
+    from openskydive_bridge.testing.visual import local_visual_locator
+
+    picked = choose(dict(os.environ))
+    if isinstance(picked, Unavailable):
+        pytest.skip(f"the local locate model cannot run here: {picked.reason}")
+
+    browser._visual_locator = local_visual_locator()  # noqa: SLF001 - the runner injects it the same way
+    wanted = browser.find_selector("#user")
+    assert wanted is not None, "the page has no field to be found"
+    found = browser.find_visual("the username input field")
+    assert found is not None, "the model gave no point for a field that is on the page"
+    assert found.matched_kind == "visual"
+    dx, dy = abs(found.point[0] - wanted.point[0]), abs(found.point[1] - wanted.point[1])
+    assert dx < 0.15 and dy < 0.15, f"the visual point {found.point} is far from the field at {wanted.point}"
+
+
+@DRIVER
 def test_a_real_click_and_typing_are_recorded_on_their_page(browser, site):
     start_recording(browser)
     browser.click(browser.find_text("Docs"))
