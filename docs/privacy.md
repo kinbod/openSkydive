@@ -173,14 +173,21 @@ This page describes what openSkydive sends, to whom, and what it keeps on your c
   with every request, and no other notes are sent. **Settings → Notes for one app → Never send notes**
   stops all of them.
 
-## Switching apps on macOS
+## Switching and hiding apps on macOS
 
 In Act mode, the local command reads the list of running apps from Launch Services. It checks the name, bundle path,
 bundle identifier and process ID before switching. macOS can reopen a window when it brings an app forward.
+To hide an app, openSkydive passes the process ID, bundle identifier and path to its bundled Mac helper.
+The helper checks the identifiers again and asks AppKit to hide the windows. It checks visibility without taking a screenshot. Other people
+can see the identifiers in the helper's command line if they can inspect local processes.
 
 ## Screen lock
 
 The local lock command asks Windows or Linux to lock the current session. It reads the session's lock status. The command sends no session information to a model.
+
+## Wi-Fi and Bluetooth
+
+The local commands for Wi-Fi and Bluetooth read whether the radio is on and send nothing. On Windows, openSkydive asks for access to the radios directly before it switches one, after your yes when it turns one off. Windows can show its own question the first time. An answer that takes longer than about a second switches nothing: answer it, then say the command again.
 
 ## Screenshots by request
 
@@ -209,6 +216,10 @@ It displays the requested name and leaves existing files and folders untouched. 
 On Windows, the ZIP command reads the selected file in Downloads. It checks the active Explorer window
 and selection again before saving the ZIP beside the original. The archive contains the file name and contents.
 Guide and Dry run leave the selection unread. A service that syncs Downloads can copy the ZIP elsewhere.
+
+On Windows, the rename command reads the active Explorer selection twice. It opens the selected
+download to verify its identity and requests permission to rename it. Guide and Dry run skip these checks.
+The selection can change after the last check. Sync services can copy the new name to other devices.
 
 In Act mode, “show my latest download” reads names, file types and modification times directly inside Downloads.
 It sends the selected path to Finder, Windows Explorer or the Linux file manager. The file manager may remember the selection.
@@ -270,7 +281,7 @@ openSkydive's own files are in its application data, a folder named `dev.thinkfl
 
 | File | What it has |
 | --- | --- |
-| `settings.json` | Your choices in Settings, the mode you last picked, where you left the Cloud voice switch and the picture boxes ticked for each provider, the models you connected, the addresses you entered for Ollama, LM Studio and a custom server, the region and ID of your Qwen workspace and the name of the app Private mode shares, whether setup was shown and the version that last started. No keys. |
+| `settings.json` | Your choices in Settings, the mode you last picked, where you left the Cloud voice switch and the picture boxes ticked for each provider, the models you connected, the addresses you entered for Ollama, LM Studio and a custom server, the address and model of your Local ASR + Chat server, the region and ID of your Qwen workspace and the name of the app Private mode shares, whether setup was shown and the version that last started. No keys. |
 | `settings-unreadable.json` | Only after `settings.json` could not be read in full: a copy of that file, or of the one you put in its place by hand, with the same access rights. A later copy takes its place. openSkydive never reads or deletes it. |
 | `bar-spot.json` | Where you dragged the bar to, and the display scaling of that screen. |
 | `mascot-spot.json` | Where you dragged the mascot to, and the display scaling of that screen. |
@@ -537,8 +548,8 @@ openSkydive's own files are in its application data, a folder named `dev.thinkfl
     buttons do. Nothing is stored. A conflicting local transcript blocks approval. A mishearing that the transcript
     shares is not guarded against: a misheard "可以" allows the step.
   - *Where:* By default, Google's Gemini Live API, over one WebSocket to `generativelanguage.googleapis.com`, with your
-    `GEMINI_API_KEY` in the request header only. It is billed to that key. Only `gemini-4-live`, whose prices the
-    bridge knows, is used. Gemini gets what Qwen gets: the task state (idle, running, paused, a question on screen)
+    `GEMINI_API_KEY` in the request header only. It is billed to that key. The model is `gemini-4-live`, or `gemini-live-1`
+    when `OPENSKYDIVE_LIVE_MODEL` names it. With both, Google keeps a part of a session in its cache. Gemini gets what Qwen gets: the task state (idle, running, paused, a question on screen)
     with the rules and tools for it (`contextUpdate`, sent again before a sentence when it changed), with
     `voice_screen` on the same progress line, with Approve confirmations by voice on the question's words and the
     answer kind of `intent`, and the pictures below. The connection stays open while Cloud voice is on: with nothing said, the
@@ -558,10 +569,11 @@ openSkydive's own files are in its application data, a folder named `dev.thinkfl
     reply, the bridge asks OpenAI to cancel it. The connection stays open while Cloud voice is on: with nothing said,
     the bridge sends the current rules again every 120 s (no audio, nothing the model answers) and replaces the
     connection after 50 minutes (OpenAI ends one at 60).
-  - *Where:* Local ASR + Chat (`voice_provider` `asr-chat`), only when `OPENSKYDIVE_LIVE_BACKEND=asr-chat` and
-    `OPENSKYDIVE_LIVE_CHAT_API_BASE` are set: the chat server you name there, at `/chat/completions`, over HTTPS, or
-    over HTTP for a server on this computer, which is never reached through a proxy. `OPENSKYDIVE_LIVE_CHAT_API_KEY`
-    goes in the Authorization header only. The sound of your voice stays on your computer, where the local speech
+  - *Where:* Local ASR + Chat (`voice_provider` `asr-chat`) sends requests to the saved chat server at
+    `/chat/completions`. The system keychain holds a separate voice key for each address. With no saved address,
+    `OPENSKYDIVE_LIVE_BACKEND=asr-chat` uses `OPENSKYDIVE_LIVE_CHAT_API_BASE` and its
+    `OPENSKYDIVE_LIVE_CHAT_API_KEY` from the environment. The key goes in the Authorization header only.
+    Remote servers require HTTPS. A loopback server can use HTTP and is never reached through a proxy. The sound of your voice stays on your computer, where the local speech
     model writes it down. Each request has the text of what you said, the task state with the rules and tools for it,
     up to 16 earlier messages of the same connection (your sentences, the model's replies and calls, the answers to
     those calls, status lines), and, when the connection opens, the task's state and what you said earlier. With

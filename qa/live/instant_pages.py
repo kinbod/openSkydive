@@ -41,7 +41,12 @@ CONTROLS = """<style>#held > * {position:fixed;left:40px;font-size:20px} #held >
 const held = document.getElementById('held'), area = held.querySelector('.area'), named = title => held.querySelector(`[title="${title}"]`);
 const lists = held.querySelectorAll('select');
 const strip = area.nextElementSibling;
+const background = document.body.style.backgroundImage;
 function give(title) {
+  const wide = title.startsWith('wide ');
+  document.body.style.width = wide ? '6000px' : '';
+  document.body.style.backgroundImage = wide ? 'repeating-linear-gradient(90deg, #fff 0 59px, #9cf 59px 137px)' : background;
+  title = title.replace(/^wide /, '');
   strip.hidden = !title.endsWith('beside a strip');
   area.hidden = strip.hidden && title !== area.title;
   area.style.right = strip.hidden ? '' : '56px';
@@ -51,7 +56,8 @@ function give(title) {
   lists.forEach(list => list.selectedIndex = 5);
   named('number').value = named('slider').value = 50;
   named('radio').checked = true;
-  (area.hidden ? document.documentElement : area).scrollTop = 1500;
+  if (area.hidden) window.scrollTo({left: wide ? 1500 : 0, top: 1500, behavior: 'instant'});
+  else area.scrollTop = 1500;
   document.activeElement.blur();
   const page = ['page', 'a very long page', 'the page beside a strip', 'a page to write in'].includes(title);
   named('number').style.left = title === 'number at right' ? 'calc(100%% - 150px)' : '50%%';
@@ -71,15 +77,20 @@ NAMED = """<style>button, input, label, a {font: 24px sans-serif; margin: 0 8px}
 <a href="#here">More news</a></div><div style="padding:20px 32px;font:24px sans-serif">
 <label><input type="checkbox">Rush order</label><label><input type="checkbox" checked>Gift wrap</label>
 <input type="password" aria-label="Secret code" size="8"></div>
+<style>[data-far] {position:absolute;left:32px;margin:0;font:24px sans-serif}</style>
+<h2 data-far style="top:3600px">Delivery dates</h2><p data-far style="top:2400px">运费说明</p>
+<div style="position:absolute;top:3000px;height:0;overflow:hidden"><p>Folded words</p></div>
 <script>window.pressed = []; document.addEventListener('click', event => {
   const el = event.target;
   if (el.matches('button, a, [type=password], [type=checkbox]')) pressed.push(el.labels?.[0]?.textContent || el.textContent || el.ariaLabel) })</script>"""
 COLOURS = {"Before": "#d8b4fe", "One": "#93c5fd", "Two": "#86efac", "Three": "#fcd34d", "Other": "#d1d5db"}
 LOOK = """JSON.stringify({shown: document.visibilityState === 'visible', title: document.title, width: innerWidth,
  view: innerHeight, values: typeof values === 'function' ? values() : '',
- scroll: Math.round(typeof area === 'undefined' || area.hidden ? scrollY : area.scrollTop),
+ side: Math.round(scrollX), scroll: Math.round(typeof area === 'undefined' || area.hidden ? scrollY : area.scrollTop),
  bottom: Math.round(document.documentElement.scrollHeight - innerHeight),
  loaded: performance.timeOrigin, ready: document.readyState === 'complete', focused: document.hasFocus(),
+ active: !window.pressed ? '' : document.activeElement.ariaLabel || document.activeElement.labels?.[0]?.textContent || document.activeElement.tagName,
+ texts: [...document.querySelectorAll('[data-far]')].filter(el => { const at = el.getBoundingClientRect(); return at.top >= 0 && at.bottom <= innerHeight }).map(el => el.textContent),
  pressed: window.pressed || [], ticked: [...document.querySelectorAll('label input:checked')].map(el => el.parentElement.textContent),
  text: (document.querySelector('textarea') || {value: ''}).value})"""
 Found = TypeVar("Found")
@@ -156,7 +167,8 @@ def window_in(looks: list[dict], others: set[int]) -> Window | None:
         return None
     look = front[0]
     tab = Tab(look["title"], look["width"], look["scroll"], look["bottom"], look["loaded"], look["text"], look["focused"],
-              look["values"], look["view"], tuple(look["pressed"]), tuple(look["ticked"]))
+              look["values"], look["view"], tuple(look["pressed"]), tuple(look["ticked"]), look["side"],
+              look["active"], tuple(look["texts"]))
     return Window(tuple(sorted(look["id"] for look in mine)), tab)
 
 

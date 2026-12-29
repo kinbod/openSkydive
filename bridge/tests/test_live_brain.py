@@ -1043,6 +1043,18 @@ def test_a_steps_call_takes_only_actions_on_its_app():
     assert any(x[0] == "output" and x[1] == "c2" and x[2].startswith("Not run: steps takes") for x in sent())
 
 
+@pytest.mark.parametrize("said, spoken", [
+    ("\n".join(["Action [dispatched]: #1"] * 4), [{"role": "user", "content": live_brain.STEERING + "Use the blue one"}]),
+    ("Action [dispatched]: #1\nComputerUseError: click [Window 0 / Element 41]: element is disabled\nEffect: none", [])])
+def test_the_model_is_told_of_each_action_of_a_long_group_that_was_dropped(said, spoken):
+    b = brain([[act(1, "look", app=1)], [steps(2, 1, *({"do": "click", "title": f"Press {n}", "element": 40 + n} for n in range(6)))], [act(3, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Go"}]
+    history += result(ask(b, history).calls[0]["id"], "Tree: full\n" + "\n".join(f"\t{40 + n} button {n}" for n in range(6)), png(10, 10))
+    ask(b, history + result(ask(b, history).calls[0]["id"], said) + spoken)
+    told = next(s[2] for s in sent() if s[0] == "output" and s[1] == "c2")
+    assert told.endswith(f"5. Press 4: {live_brain.DROPPED}\n6. Press 5: {live_brain.DROPPED}")
+
+
 def test_several_actions_in_one_reply_run_as_one_call_with_their_titles_and_one_picture():
     pic, older = png(1001, 501), png(1001, 502)
     b = brain([[act(1, "look", app=1)],
@@ -1274,8 +1286,9 @@ class ConnectionClosedOK(Exception):
 
 
 @pytest.mark.parametrize("failure", [ConnectionClosedOK("received 1000 (OK)"), TimeoutError()])
-def test_a_connection_the_server_closes_or_a_reply_that_never_came_is_opened_again_from_a_record_once(failure):
-    pic = png(10, 10)
+@pytest.mark.parametrize("said, looks", [("w", True), ("Window 1\nTree: full\n7 button Old", False)])
+def test_a_connection_the_server_closes_or_a_reply_that_never_came_is_opened_again_from_a_record_once(failure, said, looks):
+    pic, new = png(10, 10), png(10, 11)
     b = brain([[act(1, "look", app=1)], failure, [act(2, "apps")]])
     real = FakeWire.reply
 
@@ -1289,11 +1302,19 @@ def test_a_connection_the_server_closes_or_a_reply_that_never_came_is_opened_aga
     try:
         history = [SYSTEM, {"role": "user", "content": "Task"}]
         ask(b, history)
-        assert ask(b, history + result("c1", "w", pic)).calls[0]["id"] == "c2"
+        history += result("c1", said, pic)
+        look = ask(b, history).calls[0]
+        if not looks:
+            assert look["id"] == "c2"
+        else:
+            assert "app.read(" in look["args"]["code"] and "full=True" in look["args"]["code"] and len(FakeWire.opened) == 1
+            history += result(look["id"], "Window 1\nTree: full\n9 button New", new)
+            assert ask(b, history).calls[0]["id"] == "c2"
     finally:
         FakeWire.reply = real
-    assert len(FakeWire.opened) == 2
-    assert sent(1)[0][1].startswith(live_brain.EARLIER) and ("picture", pic) in sent(1)
+    assert len(FakeWire.opened) == 2 and b.calls == 2
+    assert sent(1)[0][1].startswith(live_brain.EARLIER) and ("picture", new if looks else pic) in sent(1)
+    assert "9 button New" in str(sent(1)) or not looks
 
 
 def test_an_action_that_just_failed_is_not_run_again_unchanged():
@@ -1923,7 +1944,8 @@ def test_a_double_click_is_one_double_click_by_element_or_at_a_point_and_in_step
     assert "click(ClickOption(count=2), at=" in ask(b, history).calls[0]["args"]["code"]
 
 
-def test_a_second_timeout_in_a_row_is_not_tried_a_third_time():
+@pytest.mark.parametrize("said", ["w", "Window 1\nTree: full\n7 button Old"])
+def test_a_second_timeout_in_a_row_is_not_tried_a_third_time(said):
     pic = png(10, 10)
     b = brain([[act(1, "look", app=1)], TimeoutError(), TimeoutError(), [act(2, "apps")]])
     real = FakeWire.reply
@@ -1937,8 +1959,11 @@ def test_a_second_timeout_in_a_row_is_not_tried_a_third_time():
     try:
         history = [SYSTEM, {"role": "user", "content": "Task"}]
         ask(b, history)
+        history += result("c1", said, pic)
+        if said == "w":
+            history += result(ask(b, history).calls[0]["id"], "Window 1\nTree: full\n9 button New", png(10, 11))
         with pytest.raises(TimeoutError):
-            ask(b, history + result("c1", "w", pic))
+            ask(b, history)
     finally:
         FakeWire.reply = real
     assert len(FakeWire.opened) == 2
@@ -2326,7 +2351,7 @@ def test_in_a_scope_apps_and_a_number_never_given_are_answered_without_a_call():
 
 def test_after_a_reset_in_a_scope_the_app_is_looked_at_without_asking_for_the_list_again():
     b = gemini([[act(1, "open", app_name="Calculator", title="Open Calculator")],
-               [act(2, "click", app=1, title="Press 5", element=3)], [act(3, "finish", answer="ok")]], start=True)
+               [act(2, "click", app=1, title="Press 5", element=3)], [act(3, "finish", answer="ok")], [act(4, "finish", answer="ok")]], start=True)
     history = [SYSTEM, {"role": "user", "content": SCOPE.instructions("Go")}]
     first = ask(b, history).calls[0]
     history += result(first["id"], SCOPE.refusal(first["args"]["code"]))
@@ -2707,6 +2732,57 @@ def test_a_long_note_is_kept_and_a_cut_one_shows_it():
     assert b._memo == "n" * 2900
     asyncio.run(b._write_memo([]))
     assert len(b._memo) == live_brain.MEMO_KEEP and b._memo.endswith("\u2026")
+
+
+@pytest.mark.parametrize("nothing", [ConnectionClosedOK("1000"), live_brain.Reply(text="")])
+def test_an_earlier_note_stays_in_its_place_when_the_next_one_does_not_come(nothing):
+    replies = [[act(1, "click", app=1, title="Step 1.", element=1)], live_brain.Reply(text="Code 7714 was on the card."),
+               [act(2, "click", app=1, title="Step 2.", element=2)], nothing, [act(3, "look", app=1)]]
+    FakeWire.opened, history = [], [{"role": "user", "content": "Sort the list"}]
+    b = live_brain.LiveBrain(ENV, wire=lambda: DropsWire(replies), start=False)
+    for _ in range(2):
+        history += result(ask(b, history).calls[0]["id"], SENT + "\nTree: full\n1 button One")
+        b._context = 10 ** 9
+    ask(b, history)
+    record = FakeWire.opened[-1].sent[0][1]
+    assert record.index("Step 1.") < record.index("Code 7714 was on the card.") < record.index("Step 2.")
+
+
+def test_a_move_tries_again_after_a_name_lookup_that_failed(monkeypatch):
+    b = brain([[act(1, "apps")], live_brain.Reply(text="Noted."), [act(2, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Go"}]
+    history += result(ask(b, history).calls[0]["id"], "One window.")
+    b._context, fails, opens = 10 ** 9, [OSError("Name or service not known")], FakeWire.open
+
+    async def fails_once(self, *given):
+        if fails:
+            raise fails.pop()
+        await opens(self, *given)
+
+    monkeypatch.setattr(FakeWire, "open", fails_once)
+    assert ask(b, history).calls[0]["id"] == "c2" and len(FakeWire.opened) == 3
+
+
+@pytest.mark.parametrize("click", [act(2, "click", app=1, title="Add", element=3), steps(2, 1, *[{"do": "click", "title": "Add", "element": n} for n in (3, 4)])])
+def test_after_a_refusal_the_new_connection_has_the_list_of_the_window(click):
+    b = brain([[act(1, "look", app=1)], [click], live_brain.Reply(text="Nothing is added."), [act(3, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Add both"}]
+    history += result(ask(b, history).calls[0]["id"], "Tree: full\n0 window Page\n\t3 button Add\n\t4 button Add more")
+    history += result(ask(b, history).calls[0]["id"], "Not run: the user said no.")
+    b._context = 10 ** 9
+    assert ask(b, history).calls[0]["id"] == "c3" and len(FakeWire.opened) == 2
+    assert "Not run: the user said no." in str(sent(1)) and any("the element numbers still hold" in str(said) for said in sent(1))
+
+
+@pytest.mark.parametrize("error, given", [("application is no longer running", False), ("window reference is unknown", True)])
+def test_the_list_of_an_app_that_has_closed_is_not_given_to_a_new_connection(error, given):
+    b = brain([[act(1, "look", app=1)], [act(2, "click", app=1, title="Quit", element=3)], live_brain.Reply(text="It has quit."), [act(3, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Quit the app"}]
+    history += result(ask(b, history).calls[0]["id"], "Tree: full\n0 window Page\n\t3 button Quit")
+    history += result(ask(b, history).calls[0]["id"], f"{SENT}\nComputerUseError: read [computer.app]: {error}\nEffect: none")
+    b._context = 10 ** 9
+    assert ask(b, history).calls[0]["id"] == "c3" and len(FakeWire.opened) == 2
+    assert any("the element numbers still hold" in str(said) for said in sent(1)) is given and error in str(sent(1))
 
 
 def test_the_progress_note_asks_for_what_did_not_work():
@@ -5263,13 +5339,13 @@ def test_a_hidden_row_or_tab_is_still_listed():
 
 @pytest.mark.parametrize("actions", ["按下", '按下 [name: "AXPress"]', '"AXPress"', "Clicks the panel", 'Click ancestor [name: "click ancestor"], Go',
                                      "doDefault, showContextMenu", "Press", "Invoke", "open", "select", "check",
-                                     "activate", "toggle", "switch", "jump", "edit", "expand"])
+                                     "activate", "toggle", "switch", "jump", "edit", "expand", '"click", "showContextMenu"'])
 def test_an_unnamed_element_with_any_action_that_uses_it_keeps_its_number(actions):
     tree = f"Tree: full\n0 window Draw\n\t12 container, Secondary Actions: {actions}"
     assert live_brain.slim(tree).splitlines()[2:] == ["\t12 container"]
 
 
-@pytest.mark.parametrize("actions", ["<unavailable>", "clickAncestor, showContextMenu", 'Click ancestor [name: "click ancestor"]',
+@pytest.mark.parametrize("actions", ["<unavailable>", "clickAncestor, showContextMenu", '"showContextMenu"', '"clickAncestor", "showContextMenu"', 'Click ancestor [name: "click ancestor"]',
                                      'Sets the focus [name: "SetFocus"]', '按页向下滚动 [name: "AXScrollDownByPage"], 显示菜单 [name: "AXShowMenu"]'])
 def test_an_unnamed_element_whose_actions_do_nothing_of_its_own_is_left_out(actions):
     assert _slimmed(f"\t12 container, Secondary Actions: {actions}", "\t13 button Go") == ["\t13 button Go"]
@@ -5374,6 +5450,8 @@ def test_items_under_a_heading_with_their_role_are_kept_whatever_their_names():
 @pytest.mark.parametrize("line, shown", [
     ('button Save, Secondary Actions: "Press, then release" [name: "click"]', "button Save"),
     ('button Save, Secondary Actions: "Press, then release"', "button Save"),
+    ('link News, Secondary Actions: "doDefault", "showContextMenu" [138 container Value: 5, Secondary Actions: "doDefault", "showContextMenu"]',
+     "link News [138 container Value: 5]"),
     ('button Save, Secondary Actions: Hold, "Press > release" [name: "press"], Value: 5', "button Save, Value: 5"),
     ('button Save, Secondary Actions: "Say \\"a, b\\"", expand  7 link "Read, more"', 'button Save  7 link "Read, more"'),
     ('button Save, Secondary Actions: "Press, hold" (unavailable)', "button Save"),
@@ -5750,6 +5828,224 @@ def test_an_action_after_the_group_that_stopped_lets_the_task_end():
     assert _ends_after(after, OK, THEN, more=[[act(20, "click", app=1, element=9, title="Next")]]) == []
 
 
+def _drops_after(b, history, said, pic):
+    class Gone(FakeWire):
+        async def reply(self, timeout):
+            raise TimeoutError
+    b._wire.__class__ = Gone
+    return ask(b, history + result("c1", said, pic) if said else history).calls[0]
+
+
+def test_a_connection_that_drops_again_later_is_looked_after_again():
+    b = brain([[act(1, "look", app=1)], [act(2, "look", app=1)], [act(3, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Task"}]
+    ask(b, history)
+    look = _drops_after(b, history, "w", png(10, 10))
+    history += result("c1", "w", png(10, 10)) + result(look["id"], "Window 1\nTree: full\n9 button New", png(10, 11))
+    history += result(ask(b, history).calls[0]["id"], "w", png(10, 12))
+    again = _drops_after(b, history, None, None)
+    assert again["name"] == "computer_use" and again["id"] != look["id"] and len(FakeWire.opened) == 2
+
+
+def test_after_a_stop_one_failed_connection_does_not_end_the_follow_up():
+    b = brain([[act(1, "key", **TAB)], [act(2, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Task"}]
+    ask(b, history)
+    look = _drops_after(b, history, KEY_SENT, png(10, 10))
+    b.run_over()
+
+    class FailsOnce(FakeWire):
+        async def reply(self, timeout):
+            if len(FakeWire.opened) == 2:
+                raise TimeoutError
+            return await super().reply(timeout)
+    b._wire_factory = lambda: FailsOnce([[act(2, "apps")]])
+    history += [*result("c1", KEY_SENT, png(10, 10)), *result(look["id"], "Not run: the task was stopped."),
+                {"role": "user", "content": live_brain.STEERING + "And now?"}]
+    assert ask(b, history).calls[0]["id"] == "c2" and len(FakeWire.opened) == 3
+
+
+MAIN = 'Window 0: "note.txt", App: "gedit" (window scope); computer.app(1).read(window=0).\nImage: Window 0\nTree: full\n0 window note.txt\n\t3 button {name}\n\t4 button Open'
+QUESTION = ('Window 1: "", App: "gedit" (window scope); computer.app(1).read(window=1).\nWindow relation: modal, parent=0\n'
+            'Window 0: "note.txt" (outside read scope); window=0\nImage: Window 1\nTree: unavailable\nAX: unavailable; Image: collected.')
+
+
+def _in_the_question(*replies, name="Save", first=None, then=QUESTION):
+    b = gemini([[act(1, "look", app=1)], [act(2, "look", app=1, window=1)], *replies])
+    b._numbers[1] = {0, 1}
+    history = [SYSTEM, {"role": "user", "content": "Close the note"}]
+    for said in (first or MAIN.format(name=name), then):
+        history += result(ask(b, history).calls[0]["id"], said, png(100, 100))
+    return b, history
+
+
+def test_a_point_in_a_question_is_not_made_a_button_of_the_window_behind_it():
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save", at=[750, 680])])
+    code = ask(b, history).calls[0]["args"]["code"]
+    assert "at=app.point((74, 67), window=1)" in code and ".element(" not in code
+
+
+CHANGED = ('App: "Shop"\nImage: windows 1, 0\nTree: diff\nWindow 1: "Question" (current, modal, parent=0); window=1\n'
+           '{asked}Window 0: "Shop" (main); window=0\nBlocked by: 1\n{behind}')
+
+
+def test_a_point_in_a_question_is_judged_as_the_button_that_the_last_changes_added_behind_it():
+    then = CHANGED.format(asked="AX: unavailable; Image: collected.\n", behind="+\t33 button Save")
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save", at=[750, 680])], name="Cancel", then=then)
+    b.by_number = (given := []).append
+    assert ".element(" not in ask(b, history).calls[0]["args"]["code"]
+    assert ["app.element(33).click()" in code for code in given[-1].values()] == [True]
+
+
+def test_a_click_in_a_question_is_still_asked_about_for_the_button_behind_it_that_its_title_names():
+    then = CHANGED.format(asked="+\t31 button Go next\n", behind="")
+    b, history = _in_the_question([act(3, "click", app=1, title="Click Go next step", at=[750, 680])], name="Go next step (+$30)", then=then)
+    clicked = ask(b, history).calls[0]["args"]
+    assert "app.element(31).click(" in clicked["code"] and clicked["title"].endswith("(may submit)")
+
+
+@pytest.mark.parametrize("kind, target", [("current, parent=0", "app.click(at=app.point("), ("parent=0", "app.element(3).click(")])
+def test_a_point_is_not_made_a_button_behind_a_front_window_with_no_list_that_blocks_nothing(kind, target):
+    then = CHANGED.format(asked="AX: unavailable; Image: collected.\n", behind="").replace("current, modal, parent=0", kind).replace("Blocked by: 1\n", "")
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save", at=[750, 680])], then=then)
+    assert target in ask(b, history).calls[0]["args"]["code"]
+
+
+@pytest.mark.parametrize("name, asks", [("Confirm", True), ("Next", False)])
+def test_a_click_by_point_is_still_asked_about_when_the_button_of_its_name_behind_would_be(name, asks):
+    b, history = _in_the_question([act(3, "click", app=1, title=name, at=[750, 680])], name=name)
+    args = ask(b, history).calls[0]["args"]
+    assert ".element(" not in args["code"] and args["title"].endswith("(may submit)") is asks
+
+
+def test_a_name_alone_is_looked_for_in_every_window_that_was_read():
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save")])
+    assert "app.element(3).click(" in ask(b, history).calls[0]["args"]["code"]
+
+
+def test_a_name_alone_is_not_asked_about_for_what_an_older_list_had():
+    b, history = _in_the_question([act(3, "apps")], name="Go next (+$30)", then='Window 0: "note.txt", App: "gedit"\nImage: Window 0\nTree: diff\n+\t12 button Go next')
+    ask(b, history)
+    assert asyncio.run(b._click_args(1, {"app": 1, "title": "Click Go next"})) == {"app": 1, "title": "Click Go next", "element": 12}
+
+
+@pytest.mark.parametrize("forget", [lambda b: b._forget_windows(), lambda b: b._forget_renumbered([RENUMBERED_SAID])])
+def test_a_point_in_a_window_that_is_not_known_is_matched_with_every_list(forget):
+    b, history = _in_the_question([act(3, "apps")])
+    ask(b, history)
+    forget(b)
+    asyncio.run(b._keep_tree(1, MAIN.format(name="Save")))
+    assert asyncio.run(b._click_args(1, {"app": 1, "title": "Choose Save", "at": [750, 680]}))["element"] == 3
+
+
+@pytest.mark.parametrize("line, opens", [
+    ('Window 1: ""; window=1', True), ('Window 1, App: "x"; window=1', True), ("Window 1", True), ('Window 1: "" (not expanded)', False),
+    ('Window 1: "" (modal, parent=0, not expanded); window=1', False), ('Window 1: "" (outside read scope); window=1', False), ('Menu for window=1: ""', False), ("Window 1 bounds (0, 0)", False)])
+def test_which_lines_open_the_part_of_a_window(line, opens):
+    tree = f"Window 0\n3 button Save\n{line}\n31 button Cancel"
+    assert live_brain._lines_of_windows(tree, [1]).splitlines() == ([line, "31 button Cancel"] if opens else [])
+
+
+AFTER_KEY = ('Action [dispatched]: #1 Window 0 / key. Key sequence sent; read to verify its effect.\nApp: "gedit".\nCurrent window: unknown\n'
+             'Window 1: "" (modal, parent=0, not expanded); window=1\nTree: diff\nApp: "gedit".\nScope: Window 0 and confirmed descendants\n'
+             'Image: windows 0, 1\nTree: diff\nWindow 1: "" (current, modal, parent=0); window=1\nAX: {state}; Image: collected.\n{rows}'
+             'Window 0: "*note.txt" (main); window=0\nAX: collected; Image: collected.\nBlocked by: 1\n 0 window *note.txt')
+
+
+def test_in_a_picture_of_two_windows_a_name_is_not_looked_for_in_the_one_that_is_blocked():
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save", at=[750, 680])], then=AFTER_KEY.format(state="unavailable", rows=""))
+    assert "at=app.point((74, 67), window=0)" in ask(b, history).calls[0]["args"]["code"]
+
+
+@pytest.mark.parametrize("host", [0, 1])
+def test_a_menu_listed_after_a_blocked_window_keeps_its_items(host):
+    then = AFTER_KEY.format(state="collected", rows="31 window Question\n") + f'\nMenu for window={host}: ""\n\t41 menu item Delete'
+    b, history = _in_the_question([act(3, "click", app=1, title="Click Delete", at=[750, 680])], then=then)
+    assert "app.element(41).click(" in ask(b, history).calls[0]["args"]["code"]
+
+
+@pytest.mark.parametrize("flags", ["", "parent=0, "])
+def test_a_window_that_a_header_only_names_does_not_take_the_rows_that_follow(flags):
+    supplement = f'Window 2: "Palette" ({flags}App-level supplement); window=2'
+    tree = f'Window 0: "note.txt", App: "gedit"\n{supplement}\nImage: Window 0\nTree: full\n\t17 button Rename\n{supplement}\n\t55 button Brush'
+    assert "\t17 button Rename" in live_brain._lines_of_windows(tree, [0]) and "\t55 button Brush" not in live_brain._lines_of_windows(tree, [0])
+    assert live_brain._lines_of_windows(tree, [2]).splitlines() == [supplement, "\t55 button Brush"]
+
+
+def test_a_new_instruction_that_came_before_a_drop_is_no_part_of_the_record():
+    b = brain([[act(1, "look", app=1)], [act(2, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Task"}]
+    ask(b, history)
+    history += [*result("c1", "w", png(10, 10)), {"role": "user", "content": "[STEERING] Use blue instead"}]
+    assert _drops_after(b, history, None, None)["id"] == "c2"
+    words = [s[1] for s in sent(1) if s[0] == "text"]
+    record = next(w for w in words if w.startswith(live_brain.EARLIER))
+    assert "Use blue instead" not in record and any(w.lstrip().startswith("[STEERING]") and "Use blue instead" in w for w in words)
+
+
+def test_the_header_of_a_second_read_does_not_take_its_rows_either():
+    supplement = 'Window 2: "Palette" (App-level supplement); window=2'
+    read = 'Window 0: "note.txt", App: "gedit"\n%s\nImage: Window 0\nTree: full\n\t%s button Rename\n%s\n\t55 button Brush'
+    lines = live_brain._lines_of_windows("\n".join(read % (supplement, n, supplement) for n in (17, 18)), [0])
+    assert "\t17 button Rename" in lines and "\t18 button Rename" in lines and "\t55 button Brush" not in lines
+
+
+UNPICTURED = ('App: "gedit".\nTree: full\nWindow 0: "note.txt" (main); window=0\nBlocked by: 1\n0 window note.txt\n\t3 button Save\n'
+              'Window 1: "Question" (current, modal, parent=0); window=1\n30 window Question\n\t31 button Save')
+
+
+def test_a_number_given_with_a_point_is_matched_with_every_list():
+    b, history = _in_the_question([act(3, "apps")], name="Save all")
+    ask(b, history)
+    assert b._in_view[1] == [1]
+    assert asyncio.run(b._click_args(1, {"app": 1, "title": "Choose Save all", "element": 4, "at": [750, 680]}))["element"] == 3
+
+
+@pytest.mark.parametrize("text, view", [
+    ("Image: Window 0\nTree: full\n0 window A\nImage: Window 1\nTree: full\n0 window B", [1]), ("Image: windows 0, 2\nTree: full", [0, 2]),
+    ("Image: windows 0, 1\nTree: full\nWindow 1: \"\"; window=1\nWindow 0: \"\"; window=0\nBlocked by: 1", [1]), ("Image: window 1016x837 px", []),
+    ("Image: windows 0, 1\nTree: diff\nWindow 1: \"\"; window=1\nBlocked by: 0\nImage: windows 1\nTree: full\nWindow 1: \"\"; window=1", [1]),
+    ('Image: windows 1, 0\nTree: full\nWindow 1: "" (current); window=1\nAX: collected\nWindow 0: ""; window=0', [1, 0]),
+    (UNPICTURED, [1]), (UNPICTURED.replace(" (current, modal, parent=0)", " (outside read scope)"), []), ("Window 0: \"A\"\nTree: diff\n+\t3 button Go", []),
+    ("App: \"A\"\nTree: diff\nWindow 0: \"A\"; window=0\nTree: full\nWindow 1: \"\"; window=1", [1]),
+    ("Window 0: \"note.txt\", App: \"gedit\"\nImage: Window 0\nTree: diff\n~\t3 button Save\n" + UNPICTURED, [1])])
+def test_which_windows_a_result_shows_in_its_last_picture(text, view):
+    assert live_brain._windows_in_view(text) == view
+
+
+def test_a_long_text_in_a_window_does_not_hold_up_finding_the_windows_in_view():
+    started = time.thread_time()
+    assert live_brain._windows_in_view('Tree: full\nWindow 1: "A"; window=1\n\t3 text ' + "Window 1 (current, " * 900) == [1]
+    assert time.thread_time() - started < 1
+
+
+def test_a_point_is_made_a_button_after_a_read_that_names_no_picture():
+    b, history = _in_the_question([act(3, "click", app=1, title="Choose Save", at=[750, 680])],
+                                  then=MAIN.format(name="Save").replace("Image: Window 0\n", ""))
+    assert "app.element(3).click(" in ask(b, history).calls[0]["args"]["code"]
+
+
+def test_a_row_under_no_window_is_found_when_two_are_in_view():
+    b, _ = _in_the_question()
+    asyncio.run(b._keep_tree(1, "Tree: full\n\t9 button Add\n\t10 button Equals\n\t12 button 7"))
+    b._in_view[1] = [0, 1]
+    assert asyncio.run(b._click_args(1, {"app": 1, "title": "Press plus", "at": [750, 680]}))["element"] == 9
+
+
+@pytest.mark.parametrize("said, pictures, kept", [
+    ("Window 3\nTree: unavailable", 1, True), ("Window 3\nTree: unavailable", 0, False),
+    ("ComputerUseError: read [Window 3]: The window did not answer.", 1, False)])
+def test_after_a_drop_a_look_with_no_list_counts_only_with_a_picture_and_no_error(said, pictures, kept):
+    b = brain([[act(1, "look", app=1)], [act(2, "apps")]])
+    history = [SYSTEM, {"role": "user", "content": "Task"}]
+    ask(b, history)
+    look = _drops_after(b, history, "w", png(10, 10))
+    history += result("c1", "w", png(10, 10)) + result(look["id"], said, *[png(10, 11)][:pictures])
+    assert ask(b, history).calls[0]["id"] == "c2"
+    assert (said in str(sent(1)).replace("\\n", "\n")) is kept and (b._windows.get(1) == 3) is kept
+    assert [x[1] for x in sent(1) if x[0] == "picture"][-1:] == [png(10, 11) if kept else png(10, 10)]
+
+
 @pytest.mark.parametrize("right", [None, True])
 def test_a_stop_while_a_long_list_is_searched_for_a_click_takes_effect_at_once_and_leaves_no_click(monkeypatch, right):
     b = brain([[act(1, "look", app=1)], [act(2, "click", app=1, title="Click Save", right=right), act(3, "key", app=1, key="Tab", title="Next")], [act(4, "apps")]])
@@ -5788,7 +6084,7 @@ def test_a_click_named_by_its_title_is_found_in_a_long_list_on_another_thread(mo
     here, real = [], live_brain._as_titled
     monkeypatch.setattr(live_brain, "_as_titled", lambda args, tree: here.append(threading.current_thread() is threading.main_thread()) or real(args, tree))
     found = asyncio.run(b._click_args(1, {"app": 1, "title": "Click Save", "right": right}))
-    b._trees_given[1] = b._trees[1]
+    b._newest_given[1] = b._trees[1]
     asyncio.run(b._as_listed(1, {"app": 1, "title": "Click Save"}))
     assert found["element"] == 7 and here[-2:] == [False, False]
 
