@@ -77,6 +77,11 @@ def _driver_ready() -> bool:
 
 
 DRIVER = pytest.mark.skipif(not _driver_ready(), reason="the built computer-use driver is not installed here")
+# These three ask a real model and drive the real desktop agent, so they run only when both were asked for.
+MODEL = pytest.mark.skipif(
+    not (LIVE and os.environ.get("OPENSKYDIVE_LIVE_MODEL") == "1"),
+    reason="calls a real model and sends real input: set OPENSKYDIVE_LIVE_MODEL=1 with the model environment",
+)
 
 
 class _Pages(BaseHTTPRequestHandler):
@@ -285,8 +290,13 @@ class _GameServer(BaseHTTPRequestHandler):
 def game():
     server = HTTPServer(("127.0.0.1", 0), _GameServer)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_address[1]}/"
+    GAME_ORIGIN[0] = f"http://127.0.0.1:{server.server_address[1]}/"
+    yield GAME_ORIGIN[0]
     server.shutdown()
+
+
+# The served address, so a session can name the same origin the allowlist checks against.
+GAME_ORIGIN = [""]
 
 
 class _NoModel:
@@ -326,7 +336,7 @@ def test_a_real_session_plays_2048_and_reports_it(game, browser, tmp_path):
             "mode": "cases",
             "browser": "chrome",
             "profile": "fresh",
-            "allowedOrigins": game.split("//")[1].rstrip("/"),
+            "allowedOrigins": game.rstrip("/"),
             "upload": False,
             "recordModelIo": True,
         },
@@ -352,3 +362,85 @@ def test_a_real_session_plays_2048_and_reports_it(game, browser, tmp_path):
     assert page["seen"] >= 1 and page["operated"] >= 1, page
     assert "#new" in [item["selector"] for item in page["missing"]] or page["operated"] >= 1, page
     assert not report["steps"][0]["result"].get("model"), "a session that asked no model recorded model I/O"
+
+
+def session(browser, tmp_path, cases_yaml, **settings):
+    """One run through the same path the desktop starts, with the model the caller's environment configures."""
+    from openskydive_bridge.testing.runner import run_session
+
+    request = {
+        "run_id": settings.pop("run_id", "live"),
+        "casesYaml": cases_yaml,
+        "session": {
+            "browser": "chrome",
+            "profile": "fresh",
+            # The allowlist is an exact origin, scheme and port included: the fixture's random port is named as served.
+            "allowedOrigins": GAME_ORIGIN[0].rstrip("/"),
+            "upload": False,
+            "sendScreenshots": True,
+            "recordModelIo": True,
+            **settings,
+        },
+    }
+    return run_session(request, tmp_path, env=dict(os.environ), browser_factory=lambda _session: browser)
+
+
+@DRIVER
+@MODEL
+def test_an_ai_step_lets_the_real_agent_play_the_game(game, browser, tmp_path):
+    """The agent openSkydive configures, the Gate that refuses risky steps, and the recorder that learns a target."""
+    case = (
+        f"id: ai-play\nname: AI play\nbaseUrl: {game}\nsteps:\n"
+        f"  - id: go\n    action: goto\n    url: {game}\n"
+        "  - id: play\n    action: ai\n    instruction: Press the left arrow key once, then the up arrow key once\n"
+    )
+    result = session(browser, tmp_path, case, mode="cases", run_id="ai-step")
+    report = result["report"]
+    played = report["steps"][1]
+    assert played["status"] == "passed", f"{played} :: {report['summary']}"
+    assert played["result"]["ai"]["ok"] is True, played["result"]["ai"]
+    assert report["usage"]["model_calls"] >= 1, report["usage"]
+    # What the agent was asked and what it answered is kept, because the session asked for it.
+    traced = [item["purpose"] for item in played["result"].get("model", [])]
+    assert "act" in traced, played["result"]
+    # The page received real input, and the recorder saw it happen on the game's page.
+    assert played["result"]["ai"]["actions"], played["result"]["ai"]
+    assert any(str(action.get("url", "")).startswith(game) for action in played["result"]["ai"]["actions"])
+
+
+@DRIVER
+@MODEL
+def test_an_exploration_session_asks_the_brain_and_leaves_evidence(game, browser, tmp_path):
+    """The charter loop: observe, ask the model what to do, do it, record coverage and a summary."""
+    case = f"id: unused\nname: Unused\nbaseUrl: {game}\nsteps:\n  - id: go\n    action: goto\n    url: {game}\n"
+    # Exploration reads its charter from the session, not from a case file: the start address and the goal.
+    result = session(browser, tmp_path, case, mode="explore", baseUrl=game, goal="Look at the 2048 board and press one arrow key", maxSteps=3, run_id="explore")
+    report = result["report"]
+    assert result["ok"] is True, result.get("error") or report["summary"]
+    assert report["mode"] == "explore"
+    assert len(report["steps"]) >= 1, report["steps"]
+    assert report["usage"]["model_calls"] >= 1, report["usage"]
+    assert report["element_coverage"], report["summary"]
+    decided = [step for step in report["steps"] if step["result"].get("model")]
+    assert decided and any(item["purpose"] == "decide" for item in decided[0]["result"]["model"]), decided[0]["result"]
+
+
+@DRIVER
+@MODEL
+def test_a_target_that_is_gone_gets_a_suggestion_from_the_page(game, browser, tmp_path):
+    """The repair path: a missing selector, and a model that may only pick from what the page actually lists."""
+    case = (
+        f"id: heal\nname: Heal\nbaseUrl: {game}\nsteps:\n"
+        f"  - id: go\n    action: goto\n    url: {game}\n"
+        "  - id: click\n    action: click\n    target: {selector: '#the-old-play-again-button'}\n"
+    )
+    result = session(browser, tmp_path, case, mode="cases", run_id="heal")
+    report = result["report"]
+    step = report["steps"][1]
+    assert step["status"] == "failed", step
+    heal = step["result"].get("heal")
+    assert heal, f"no repair was offered: {step['result']}"
+    assert report["usage"]["model_calls"] >= 1, report["usage"]
+    if heal["found"]:
+        listed = {item["selector"] for item in browser.list_interactive_elements()}
+        assert heal["suggested"]["selector"] in listed, f"{heal['suggested']} is not on the page"

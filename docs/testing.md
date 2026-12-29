@@ -21,12 +21,12 @@ can be imported/exported. The backend stores reports and evidence (PostgreSQL + 
 | Area | Location | Status |
 | --- | --- | --- |
 | Case model, YAML validation/serialization, locators, assertions | `src/testing/caseModel.ts`, `bridge/openskydive_bridge/testing/case_model.py` | Implemented and tested |
-| Real-GUI case engine and exploration loop (adapter interfaces) | `bridge/openskydive_bridge/testing/case_engine.py`, `explore.py`, `browser.py`, `locators.py` | Implemented and tested with fake adapters |
+| Real-GUI case engine and exploration loop (adapter interfaces) | `bridge/openskydive_bridge/testing/case_engine.py`, `explore.py`, `browser.py`, `locators.py` | Implemented; unit-tested with fake adapters, and the same engine drives a real browser in `bridge/tests/live_testing.py` |
 | Evidence store, report builder, local queue, idempotent uploader | `bridge/openskydive_bridge/testing/report.py`, CLI `python -m openskydive_bridge.testing` | Implemented and tested |
 | Minimal backend (FastAPI + PostgreSQL + S3/MinIO) | `backend/` | Implemented and tested (SQLite/local storage in tests) |
 | Desktop testing window: case editor (form/YAML), session setup, report/finding review, live run result | `src/testing/testingView.ts`, tray item, `open_testing` window command | Implemented and tested |
-| Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py`, `bridge/tests/live_testing.py` | Implemented. The CDP path (element list, the selector a locator returns, the page recorder) is checked against a real Chrome by `live_testing.py`. The accessibility-tree and real-input path was verified by hand on Windows with Chrome and Edge, and needs the built driver (`scripts/setup-agent.ps1`) to check again |
-| AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py` | Implemented and tested with fake agent / mocked HTTP |
+| Real browser GUI adapter (Computer SDK, dedicated Chrome/Edge app-mode window, accessibility tree + read-only CDP, console/network, file inputs) | `bridge/openskydive_bridge/testing/computer_use_browser.py`, `bridge/tests/live_testing.py` | Implemented and checked against a real Chrome on a scaled display: the element list, the selector a locator returns, the page recorder, the driver's password mark, a real click that navigates, real typing read back, and a point that lands where the page reads it. Needs the built computer-use driver (`scripts/setup-agent.ps1`); without it those checks skip with a reason |
+| AI actor (existing openSkydive agent + Gate safety policy) and exploration brain (OpenAI-compatible chat completions, screenshot + page text) | `bridge/openskydive_bridge/testing/actor.py`, `bridge/tests/live_testing.py` | Implemented; unit-tested with a fake agent and mocked HTTP, and run against a real model: an `ai` step played the game through the configured desktop agent, an exploration session looped observe-decide-act, a visual check judged a real screenshot, and a missing target got a suggestion drawn only from the page's own elements |
 | Session runner + Tauri commands (`start_testing_session`, `upload_testing_reports`) | `bridge/openskydive_bridge/testing/runner.py`, `src-tauri/src/app.rs`, `src/main.ts` | Wired end-to-end: UI → Rust → bridge runner → local queue → backend upload |
 | Checks across that boundary: the desktop's command line, request file and report, and the window on a test X server | `src-tauri/tests/testing_bridge.rs`, `qa/linux-smoke/testing_window.py` | Implemented and run in CI (`core`, `core-windows`, `ui-linux-smoke`) |
 | Live progress events, their protocol file and their rendering | `protocol/testing.jsonl`, `describeTestingEvent` in `src/testing/testingView.ts` | Implemented; both sides are checked against the file |
@@ -223,7 +223,9 @@ of vanishing with only a message in the window.
 
 - Configured cases and exploration share a testing safety policy (`bridge/openskydive_bridge/testing/safety.py`):
   every navigation and post-step URL must stay inside the allowed origins (from the session's allowed-origin list,
-  or the session/case base URLs when no explicit list is set). Steps whose title, instruction, target or value
+  or the session/case base URLs when no explicit list is set). An origin is matched whole — scheme, host and port —
+  so `http://127.0.0.1:8080` and `https://127.0.0.1:8080` are different entries and a bare `127.0.0.1:8080` names
+  nothing: the session says so and refuses to run rather than dropping the line and then refusing every page. Steps whose title, instruction, target or value
   look risky (send, delete, pay, submit, password, etc.) are refused unless **Allow risky actions** is enabled;
   explore decisions are checked the same way. `gate.py` stays in force for AI agent tool calls.
 - Reports, queued files and live progress events are scrubbed with `redact.py` (model keys, the backend token and
@@ -278,4 +280,10 @@ npx tsc --noEmit && npx vitest run tests/testing.test.ts
 # The CDP checks need only Chrome; the rest also need the built computer-use driver (scripts/setup-agent.ps1)
 # and skip with a reason without it. Not in CI: it opens a real window and sends real input.
 OPENSKYDIVE_LIVE=1 bridge/.venv/Scripts/python.exe -m pytest -q -s tests/live_testing.py
+
+# Three more of those checks drive a real model: the desktop agent for an `ai` step, the exploration brain's
+# observe-decide-act loop, and a repair suggestion for a target that is gone. They need the model environment
+# (OPENSKYDIVE_PROVIDER, OPENSKYDIVE_API_BASE, OPENSKYDIVE_MODEL and its key) and ask for them separately,
+# because they cost calls and move the real mouse and keyboard.
+OPENSKYDIVE_LIVE=1 OPENSKYDIVE_LIVE_MODEL=1 bridge/.venv/Scripts/python.exe -m pytest -q -s tests/live_testing.py
 ```
