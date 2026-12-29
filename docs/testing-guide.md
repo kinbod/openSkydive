@@ -65,6 +65,11 @@ The window speaks the app's language, English or Simplified Chinese.
 **Case name**, **Case ID** (letters, digits, `.` `_` `-`), **Base URL**, **Tags**, **Priority** (P0–P3),
 **Description**, **Variables**, and three groups of steps: **Setup**, **Steps**, **Teardown**.
 
+![用例编辑器](../assets/testing/case-editor.png)
+
+*The editor of one case: its steps, each with an action, a title and its own fields; the `assert` step lists
+its checks with the expected value as it is stored.*
+
 Variables are written `{{name}}` and substituted in any string of a step. **Teardown runs even after
 a failure or a timeout.**
 
@@ -88,6 +93,11 @@ a failure or a timeout.**
 
 The four budgets bound **exploration** only. Configured cases are bounded by the case's `timeout` and each step's
 `retries`.
+
+![The session panel](../assets/testing/session.png)
+
+*Run mode, the exploration charter, allowed origins — note the format the field's own placeholder shows — the four
+budgets, the backend address and token, and the three switches.*
 
 ## 5. Writing a case
 
@@ -337,6 +347,11 @@ docker compose exec backend openskydive-backend-manage create-project --id my-pr
 Upload is idempotent: artifacts are PUT by id first, then the whole report. A failed upload stays in the local queue
 for the desktop to retry, so reports can be collected offline. Without a backend everything still works; reports just
 stay on this machine. See [backend/README.md](../backend/README.md).
+
+![The report and its control coverage](../assets/testing/report.png)
+
+*The report of a real run against a live site: the outcome, model calls and cost, findings, and the coverage entry
+opened -- this page showed 26 controls, one of them operated, and lists the rest by selector.*
 
 **Reading coverage**: a control that was only seen is a flow this run never exercised. The list does not judge
 whether that flow matters — that part is yours.

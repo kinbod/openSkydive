@@ -1,0 +1,97 @@
+cases:
+  - version: 1
+    id: play-and-reset
+    name: 2048 官网：开局、移动、重开
+    description: 只用确定性步骤，验证页面结构、按键输入和重开按钮
+    baseUrl: https://2048game.com
+    tags: [real, smoke]
+    priority: P1
+    timeout: 150
+    steps:
+      - id: open
+        action: goto
+        title: 打开首页
+        url: /
+      - id: wait-board
+        action: wait
+        title: 等棋盘出现
+        until:
+          selector: ".grid-container"
+          text: New Game
+        timeout: 25
+      - id: first-screen
+        action: assert
+        title: 首屏该有的都有
+        checks:
+          - title: { contains: "2048" }
+          - url: { contains: 2048game.com }
+          - visibleText: Score
+          - visibleText: Best
+          - elementVisible: { role: link, name: New Game }
+          - elementValue: { target: { selector: ".score-container .value" }, value: "0" }
+      - id: move-left
+        action: press
+        title: 向左合并
+        key: left
+      - id: move-up
+        action: press
+        title: 向上合并
+        key: up
+      - id: move-right
+        action: press
+        title: 向右合并
+        key: right
+      - id: move-down
+        action: press
+        title: 向下合并
+        key: down
+      - id: still-there
+        action: assert
+        title: 分数与最高分还在
+        checks:
+          - elementVisible: { selector: ".score-container" }
+          - elementVisible: { selector: ".best-container" }
+      - id: restart
+        action: click
+        title: 点 New Game 重开
+        retries: 2
+        target:
+          selector: ".restart-button"
+          fallback:
+            - role: link
+              name: New Game
+      - id: score-reset
+        action: assert
+        title: 分数回到 0
+        checks:
+          - elementValue: { target: { selector: ".score-container .value" }, value: "0" }
+  - version: 1
+    id: ai-plays
+    name: 2048 官网：AI 玩到得分，并看图判断棋盘
+    description: 交给桌面 agent 用方向键玩到分数大于 0，再用截图判断棋盘
+    baseUrl: https://2048game.com
+    tags: [real, ai]
+    priority: P2
+    timeout: 420
+    steps:
+      - id: open
+        action: goto
+        title: 打开首页
+        url: /
+      - id: wait-board
+        action: wait
+        title: 等棋盘出现
+        until:
+          selector: ".grid-container"
+        timeout: 25
+      - id: play
+        action: ai
+        title: 让 agent 玩到得分
+        retries: 1
+        instruction: Play 2048 with the arrow keys until the score shown on the page is above zero
+      - id: score-counts
+        action: assert
+        title: 棋盘上有数字方块
+        checks:
+          - visibleText: Score
+          - aiVisual: the board shows numbered tiles on a grid

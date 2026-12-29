@@ -1,0 +1,603 @@
+{
+  "run_id": "498f917bba5d465f8f92a10a34444be5",
+  "mode": "cases",
+  "name": "2048 官网冒烟测试",
+  "charter": "",
+  "status": "completed",
+  "target": {
+    "url": "https://2048game.com",
+    "browser": "chrome",
+    "profile": "fresh"
+  },
+  "started_at": "2026-12-29T09:47:32.654917+00:00",
+  "ended_at": "2026-12-29T09:49:09.867709+00:00",
+  "client_version": "",
+  "model": "",
+  "summary": "1/1 case(s) passed",
+  "usage": {
+    "model_calls": 0,
+    "cost_usd": 0.0
+  },
+  "coverage": [],
+  "element_coverage": [
+    {
+      "url": "https://2048game.com/",
+      "seen": 26,
+      "operated": 1,
+      "missing": [
+        {
+          "selector": "html > body > div:nth-of-type(1) > div:nth-of-type(1) > h1 > a",
+          "tag": "a",
+          "role": "link",
+          "name": "2048"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(1) > a:nth-of-type(1)",
+          "tag": "a",
+          "role": "link",
+          "name": "click here"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(1) > a:nth-of-type(2)",
+          "tag": "a",
+          "role": "link",
+          "name": "Tetris Online"
+        },
+        {
+          "selector": "body > div:nth-of-type(3) > div:nth-of-type(3) > ul > li:nth-of-type(1) > a",
+          "tag": "a",
+          "role": "link",
+          "name": "Tips & Tricks"
+        },
+        {
+          "selector": "body > div:nth-of-type(3) > div:nth-of-type(3) > ul > li:nth-of-type(2) > a",
+          "tag": "a",
+          "role": "link",
+          "name": "2048 Videos"
+        },
+        {
+          "selector": "body > div:nth-of-type(3) > div:nth-of-type(3) > ul > li:nth-of-type(3) > a",
+          "tag": "a",
+          "role": "link",
+          "name": "2048 Quotes"
+        },
+        {
+          "selector": "body > div:nth-of-type(3) > div:nth-of-type(3) > ul > li:nth-of-type(4) > a",
+          "tag": "a",
+          "role": "link",
+          "name": "2048 Variations"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(5) > a:nth-of-type(1)",
+          "tag": "a",
+          "role": "link",
+          "name": "questions and answers"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(5) > a:nth-of-type(2)",
+          "tag": "a",
+          "role": "link",
+          "name": "wikipedia"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(5) > a:nth-of-type(3)",
+          "tag": "a",
+          "role": "link",
+          "name": "2048 blog"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(5) > a:nth-of-type(4)",
+          "tag": "a",
+          "role": "link",
+          "name": "news references"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > p:nth-of-type(5) > a:nth-of-type(5)",
+          "tag": "a",
+          "role": "link",
+          "name": "Could 2048 Do What Tetris Does for Trauma? An Honest Look at an Intriguing Paral"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > footer > a:nth-of-type(1)",
+          "tag": "a",
+          "role": "link",
+          "name": "Wheel of Names"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > footer > a:nth-of-type(2)",
+          "tag": "a",
+          "role": "link",
+          "name": "Poll Maker"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > footer > a:nth-of-type(3)",
+          "tag": "a",
+          "role": "link",
+          "name": "Meeting Scheduler"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(3) > footer > div > a",
+          "tag": "a",
+          "role": "link",
+          "name": "Privacy Policy"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(4) > a:nth-of-type(1)",
+          "tag": "a",
+          "role": "link",
+          "name": "📅 When to meet"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(4) > a:nth-of-type(2)",
+          "tag": "a",
+          "role": "link",
+          "name": "Spin the wheel of names"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(4) > a:nth-of-type(3)",
+          "tag": "a",
+          "role": "link",
+          "name": "👾 Free Tetris Online"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(4) > a:nth-of-type(4)",
+          "tag": "a",
+          "role": "link",
+          "name": "🗳️ Poll Maker"
+        },
+        {
+          "selector": "html > body > div:nth-of-type(5) > a",
+          "tag": "a",
+          "role": "link",
+          "name": "Language"
+        },
+        {
+          "selector": "#google_ads_iframe_\\/71161633\\,21909152670\\/2048_2048game\\/home_incontent_1_v2_0",
+          "tag": "iframe",
+          "role": null,
+          "name": "Advertisement"
+        },
+        {
+          "selector": "#google_ads_iframe_\\/71161633\\,21909152670\\/2048_2048game\\/sticky_footer_0",
+          "tag": "iframe",
+          "role": null,
+          "name": "Advertisement"
+        },
+        {
+          "selector": "#google_ads_iframe_\\/71161633\\,21909152670\\/2048_2048game\\/home_vrec_lhs_0",
+          "tag": "iframe",
+          "role": null,
+          "name": "Advertisement"
+        },
+        {
+          "selector": "#google_ads_iframe_\\/71161633\\,21909152670\\/2048_2048game\\/home_vrec_lhs_1",
+          "tag": "iframe",
+          "role": null,
+          "name": "Advertisement"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "case_key": "play-and-reset",
+      "name": "2048 官网：开局、移动、重开",
+      "status": "passed",
+      "summary": "10 step(s) passed",
+      "started_at": "2026-12-29T09:47:32.654917+00:00",
+      "ended_at": "2026-12-29T09:49:09.867709+00:00",
+      "duration_ms": 97218,
+      "data": {
+        "description": "只用确定性步骤，验证页面结构、按键输入和重开按钮",
+        "priority": "P1",
+        "tags": [
+          "real",
+          "smoke"
+        ],
+        "browser": "chrome",
+        "profile": "fresh",
+        "usage": {
+          "model_calls": 0,
+          "cost_usd": 0.0
+        },
+        "step_count": 10
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "play-and-reset-open",
+      "case_key": "play-and-reset",
+      "seq": 1,
+      "action": "goto",
+      "title": "打开首页",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "url": "https://2048game.com/"
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:47:32.654917+00:00",
+      "ended_at": "2026-12-29T09:47:43.528795+00:00",
+      "duration_ms": 10875,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-wait-board",
+      "case_key": "play-and-reset",
+      "seq": 2,
+      "action": "wait",
+      "title": "等棋盘出现",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "until": {
+          "text": "New Game",
+          "selector": ".grid-container"
+        },
+        "waited_ms": 3828
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:47:43.528795+00:00",
+      "ended_at": "2026-12-29T09:47:51.957669+00:00",
+      "duration_ms": 8436,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-first-screen",
+      "case_key": "play-and-reset",
+      "seq": 3,
+      "action": "assert",
+      "title": "首屏该有的都有",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "checks": 6
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:47:51.957669+00:00",
+      "ended_at": "2026-12-29T09:48:04.447380+00:00",
+      "duration_ms": 12485,
+      "assertions": [
+        {
+          "kind": "title",
+          "expected": {
+            "contains": "2048"
+          },
+          "actual": "2048 Game - Play 2048 Game Online",
+          "passed": true,
+          "message": "title: expected {'contains': '2048'}, got '2048 Game - Play 2048 Game Online'"
+        },
+        {
+          "kind": "url",
+          "expected": {
+            "contains": "2048game.com"
+          },
+          "actual": "https://2048game.com/",
+          "passed": true,
+          "message": "url: expected {'contains': '2048game.com'}, got 'https://2048game.com/'"
+        },
+        {
+          "kind": "visibleText",
+          "expected": "Score",
+          "actual": "text present in tree",
+          "passed": true,
+          "message": "visibleText: expected 'Score', found in the tree"
+        },
+        {
+          "kind": "visibleText",
+          "expected": "Best",
+          "actual": "text present in tree",
+          "passed": true,
+          "message": "visibleText: expected 'Best', found in the tree"
+        },
+        {
+          "kind": "elementVisible",
+          "expected": "role='link' name='New Game'",
+          "actual": {
+            "matched": "role='link' name='New Game'",
+            "point": [
+              0.5,
+              0.5
+            ],
+            "description": "New Game",
+            "element_id": "n:219",
+            "rect": null,
+            "attempts": [
+              {
+                "locator": "role='link' name='New Game'",
+                "matched": true,
+                "description": "New Game"
+              }
+            ]
+          },
+          "passed": true,
+          "message": "elementVisible: found role='link' name='New Game'"
+        },
+        {
+          "kind": "elementValue",
+          "expected": "0",
+          "actual": "0",
+          "passed": true,
+          "message": "elementValue: expected '0', got '0'"
+        }
+      ],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-move-left",
+      "case_key": "play-and-reset",
+      "seq": 4,
+      "action": "press",
+      "title": "向左合并",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "key": "left"
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:04.447380+00:00",
+      "ended_at": "2026-12-29T09:48:11.989441+00:00",
+      "duration_ms": 7546,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-move-up",
+      "case_key": "play-and-reset",
+      "seq": 5,
+      "action": "press",
+      "title": "向上合并",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "key": "up"
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:11.990056+00:00",
+      "ended_at": "2026-12-29T09:48:19.268834+00:00",
+      "duration_ms": 7281,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-move-right",
+      "case_key": "play-and-reset",
+      "seq": 6,
+      "action": "press",
+      "title": "向右合并",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "key": "right"
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:19.268834+00:00",
+      "ended_at": "2026-12-29T09:48:30.568416+00:00",
+      "duration_ms": 11296,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-move-down",
+      "case_key": "play-and-reset",
+      "seq": 7,
+      "action": "press",
+      "title": "向下合并",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "key": "down"
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:30.568416+00:00",
+      "ended_at": "2026-12-29T09:48:41.959703+00:00",
+      "duration_ms": 11389,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-still-there",
+      "case_key": "play-and-reset",
+      "seq": 8,
+      "action": "assert",
+      "title": "分数与最高分还在",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "checks": 2
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:41.960246+00:00",
+      "ended_at": "2026-12-29T09:48:51.894801+00:00",
+      "duration_ms": 9938,
+      "assertions": [
+        {
+          "kind": "elementVisible",
+          "expected": "selector='.score-container'",
+          "actual": {
+            "matched": "selector='.score-container'",
+            "point": [
+              0.6146069702052092,
+              0.06011560693641618
+            ],
+            "description": "SCORE\n8\n+4",
+            "element_id": null,
+            "rect": {
+              "x": 778.70703125,
+              "y": 52,
+              "w": 1267,
+              "h": 865,
+              "innerW": 1267,
+              "innerH": 865,
+              "selector": ".score-container",
+              "recSelector": "html > body > div:nth-of-type(1) > div:nth-of-type(1) > div > div:nth-of-type(1)",
+              "url": "https://2048game.com/",
+              "title": "2048 Game - Play 2048 Game Online",
+              "text": "SCORE\n8\n+4"
+            },
+            "attempts": [
+              {
+                "locator": "selector='.score-container'",
+                "matched": true,
+                "description": "SCORE\n8\n+4"
+              }
+            ]
+          },
+          "passed": true,
+          "message": "elementVisible: found selector='.score-container'"
+        },
+        {
+          "kind": "elementVisible",
+          "expected": "selector='.best-container'",
+          "actual": {
+            "matched": "selector='.best-container'",
+            "point": [
+              0.6682647247434885,
+              0.06011560693641618
+            ],
+            "description": "BEST\n8",
+            "element_id": null,
+            "rect": {
+              "x": 846.69140625,
+              "y": 52,
+              "w": 1267,
+              "h": 865,
+              "innerW": 1267,
+              "innerH": 865,
+              "selector": ".best-container",
+              "recSelector": "html > body > div:nth-of-type(1) > div:nth-of-type(1) > div > div:nth-of-type(2)",
+              "url": "https://2048game.com/",
+              "title": "2048 Game - Play 2048 Game Online",
+              "text": "BEST\n8"
+            },
+            "attempts": [
+              {
+                "locator": "selector='.best-container'",
+                "matched": true,
+                "description": "BEST\n8"
+              }
+            ]
+          },
+          "passed": true,
+          "message": "elementVisible: found selector='.best-container'"
+        }
+      ],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-restart",
+      "case_key": "play-and-reset",
+      "seq": 9,
+      "action": "click",
+      "title": "点 New Game 重开",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {
+        "selector": ".restart-button",
+        "fallback": [
+          {
+            "role": "link",
+            "name": "New Game"
+          }
+        ]
+      },
+      "result": {
+        "locator": {
+          "matched": "selector='.restart-button'",
+          "point": [
+            0.6433442679558011,
+            0.15260115606936417
+          ],
+          "description": "New Game",
+          "element_id": null,
+          "rect": {
+            "x": 815.1171875,
+            "y": 132,
+            "w": 1267,
+            "h": 865,
+            "innerW": 1267,
+            "innerH": 865,
+            "selector": ".restart-button",
+            "recSelector": "html > body > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > a",
+            "url": "https://2048game.com/",
+            "title": "2048 Game - Play 2048 Game Online",
+            "text": "New Game"
+          },
+          "attempts": [
+            {
+              "locator": "selector='.restart-button'",
+              "matched": true,
+              "description": "New Game"
+            }
+          ]
+        }
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:48:51.894801+00:00",
+      "ended_at": "2026-12-29T09:49:02.496559+00:00",
+      "duration_ms": 10593,
+      "assertions": [],
+      "attempts": 1,
+      "flaky": false
+    },
+    {
+      "step_id": "play-and-reset-score-reset",
+      "case_key": "play-and-reset",
+      "seq": 10,
+      "action": "assert",
+      "title": "分数回到 0",
+      "status": "passed",
+      "url": "https://2048game.com/",
+      "page_title": "2048 Game - Play 2048 Game Online",
+      "locator": {},
+      "result": {
+        "checks": 1
+      },
+      "error": "",
+      "started_at": "2026-12-29T09:49:02.496559+00:00",
+      "ended_at": "2026-12-29T09:49:09.867709+00:00",
+      "duration_ms": 7375,
+      "assertions": [
+        {
+          "kind": "elementValue",
+          "expected": "0",
+          "actual": "0",
+          "passed": true,
+          "message": "elementValue: expected '0', got '0'"
+        }
+      ],
+      "attempts": 1,
+      "flaky": false
+    }
+  ],
+  "findings": [],
+  "artifacts": []
+}

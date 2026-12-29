@@ -287,6 +287,9 @@ xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- sh -c \
 # Desktop view tests
 npx tsc --noEmit && npx vitest run tests/testing.test.ts
 
+# The guide's pictures, from the built frontend and a report of a real run (fixtures in scripts/demo-testing/)
+npm run build && uv run scripts/demo-testing/capture.py
+
 # The real browser adapter, against a real Chrome and a page from 127.0.0.1. No model, no key, no network.
 # The CDP checks need only Chrome; the rest also need the built computer-use driver (scripts/setup-agent.ps1)
 # and skip with a reason without it. Not in CI: it opens a real window and sends real input.
