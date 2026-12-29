@@ -91,7 +91,7 @@ INSTALL = (
     + "\n    if (el && typeof el.value === 'string') push({kind: 'type', ...where(el), valueLength: String(el.value.length), url: location.href});"
     + "\n  }, true);"
     + "\n  document.addEventListener('keydown', (e) => {"
-    + "\n    if (e.key.length !== 1) push({kind: 'press', key: e.key});"
+    + "\n    if (e.key.length !== 1) push({kind: 'press', key: e.key, url: location.href});"
     + "\n  }, true);"
     + "\n  window.__openskydiveRecorder = records;"
     + "\n  try { sessionStorage.removeItem(KEY); } catch (e) {}"

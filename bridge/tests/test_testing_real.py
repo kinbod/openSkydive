@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -768,6 +769,17 @@ def test_every_key_names_the_window_it_is_sent_to():
         assert sent and all(call[2] == 0 for call in sent), sent
     finally:
         adapter.close()
+
+
+def test_every_recorded_action_names_the_page_it_happened_on():
+    # Coverage credits a control on the page the action happened on, so a record without an address cannot be
+    # placed. A key press is the same: it went to whatever page held the focus at that moment.
+    from openskydive_bridge.testing import page_recorder
+
+    pushes = re.findall(r"push\(\{kind: '(\w+)'([^}]*)\}", page_recorder.INSTALL)
+    assert [kind for kind, _ in pushes] == ["click", "type", "press"], pushes
+    for kind, fields in pushes:
+        assert "url: location.href" in fields, f"the {kind} record carries no page address"
 
 
 def test_a_point_locator_lands_where_the_page_thinks_it_is():
