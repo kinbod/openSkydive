@@ -20,11 +20,23 @@ def origin_of(url: str) -> str:
     return ""
 
 
-def normalize_origins(values: Iterable[str] | str) -> tuple[str, ...]:
+def _origin_items(values: Iterable[str] | str) -> list[str]:
     if isinstance(values, str):
-        items = [line.strip() for line in values.replace(",", "\n").splitlines() if line.strip()]
-    else:
-        items = [str(item).strip() for item in values if str(item).strip()]
+        return [line.strip() for line in values.replace(",", "\n").splitlines() if line.strip()]
+    return [str(item).strip() for item in values if str(item).strip()]
+
+
+def unparsed_origins(values: Iterable[str] | str) -> tuple[str, ...]:
+    """The allowlist entries that name no origin at all, such as a bare ``host:port`` without a scheme.
+
+    They are reported rather than guessed or dropped: allowing ``http://host`` and ``https://host`` are different
+    promises, and an entry that silently disappears turns the guard into a wall that refuses everything.
+    """
+    return tuple(item for item in _origin_items(values) if not origin_of(item) and "://" not in item)
+
+
+def normalize_origins(values: Iterable[str] | str) -> tuple[str, ...]:
+    items = _origin_items(values)
     origins: list[str] = []
     for item in items:
         origin = origin_of(item) or (item.rstrip("/").lower() if "://" in item else "")

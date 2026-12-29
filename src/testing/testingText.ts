@@ -55,6 +55,7 @@ export interface TestingText {
   modeMixed: string;
   goal: string;
   allowedOrigins: string;
+  originsPlaceholder: string;
   maxSeconds: string;
   maxSteps: string;
   maxModelCalls: string;
@@ -149,6 +150,7 @@ const EN: TestingText = {
   modeMixed: "Cases, then exploration",
   goal: "Exploration charter",
   allowedOrigins: "Allowed origins (one per line)",
+  originsPlaceholder: "https://app.test\nhttp://127.0.0.1:8080  (scheme and port are part of an origin)",
   maxSeconds: "Time budget (s)",
   maxSteps: "Step budget",
   maxModelCalls: "Model-call budget",
@@ -244,6 +246,7 @@ const ZH: TestingText = {
   modeMixed: "先跑用例再自由探索",
   goal: "探索宪章",
   allowedOrigins: "允许的 Origin（每行一个）",
+  originsPlaceholder: "https://app.test\nhttp://127.0.0.1:8080（协议和端口都是 Origin 的一部分）",
   maxSeconds: "时间预算（秒）",
   maxSteps: "步骤预算",
   maxModelCalls: "模型调用预算",

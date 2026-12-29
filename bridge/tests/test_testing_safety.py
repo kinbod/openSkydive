@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, Observation, PageState
 from openskydive_bridge.testing.case_engine import CaseRunner
 from openskydive_bridge.testing.case_model import load_cases
 from openskydive_bridge.testing.explore import BrainDecision, Charter, Explorer
 from openskydive_bridge.testing.report import ReportQueue
 from openskydive_bridge.testing.runner import run_session
-from openskydive_bridge.testing.safety import SessionPolicy, keeps_model_io, normalize_origins, redactor_for, scrub_event
+from openskydive_bridge.testing.safety import SessionPolicy, keeps_model_io, normalize_origins, redactor_for, scrub_event, unparsed_origins
 
 
 class PolicyBrowser:
@@ -170,6 +172,25 @@ def test_exploration_refuses_risky_brain_action_and_records_safety_finding():
     assert actor.acted == []
     safety = [item for item in result.findings if item["data"]["source"] == "safety"]
     assert len(safety) == 1 and safety[0]["status"] == "suspected"
+
+
+def test_an_allowed_origin_without_a_scheme_is_reported_not_dropped():
+    # A person writes "127.0.0.1:8080" and every step is then refused as outside the allowlist, because the entry
+    # parsed to nothing and vanished. The guess is not made for them: http or https changes what is being allowed.
+    assert unparsed_origins("https://app.test\nhttp://localhost:8080") == ()
+    assert unparsed_origins("127.0.0.1:8080") == ("127.0.0.1:8080",)
+    assert unparsed_origins("app.test, https://ok.test") == ("app.test",)
+    assert unparsed_origins(["  ", "localhost"]) == ("localhost",)
+
+
+def test_a_session_refuses_to_run_on_an_unreadable_allowlist(tmp_path):
+    request = {
+        "casesYaml": "id: v\nname: V\nbaseUrl: http://127.0.0.1:8080/\nsteps:\n  - id: go\n    action: goto\n    url: http://127.0.0.1:8080/\n",
+        "session": {"mode": "cases", "allowedOrigins": "127.0.0.1:8080"},
+    }
+    with pytest.raises(ValueError, match="scheme"):
+        run_session(request, tmp_path, env={}, browser_factory=lambda session: RunnerBrowser(),
+                    actor_factory=lambda env: RunnerActor(), brain_factory=lambda env: RunnerBrain())
 
 
 def test_normalize_origins_and_redactor_scrubs_token():

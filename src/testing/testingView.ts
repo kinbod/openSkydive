@@ -785,7 +785,7 @@ export function createTestingView(root: HTMLElement, deps: TestingDeps = {}): { 
       ]),
     );
     panel.append(field(t.goal, textarea(session.goal, (goal) => setSession({ goal }), { rows: "3" })));
-    panel.append(field(t.allowedOrigins, textarea(session.allowedOrigins, (allowedOrigins) => setSession({ allowedOrigins }), { rows: "2" })));
+    panel.append(field(t.allowedOrigins, textarea(session.allowedOrigins, (allowedOrigins) => setSession({ allowedOrigins }), { rows: "2", placeholder: t.originsPlaceholder })));
     const budgets = el("div", { class: "testing-row" });
     budgets.append(
       field(t.maxSeconds, input(String(session.maxSeconds), (value) => setSession({ maxSeconds: Number(value) }), { type: "number", min: "1" })),

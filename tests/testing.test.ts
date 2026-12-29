@@ -611,3 +611,14 @@ describe("the live runner events", () => {
     expect(describeTestingEvent({ type: "case_timeout", case: "login", phase: "steps" })).toBe("Case login timed out during steps");
   });
 });
+
+describe("the allowed-origins field", () => {
+  it("shows the shape it actually accepts", () => {
+    // A bare "127.0.0.1:8080" names no origin, and the run then refuses every page without saying why the entry failed.
+    const root = document.createElement("div");
+    createTestingView(root, { storage: memoryStorage(), text: testingText("en") });
+    const origins = [...root.querySelectorAll("textarea")].find((node) => node.closest("label")?.textContent?.includes("Allowed origins"));
+    expect(origins?.placeholder).toContain("https://");
+    expect(origins?.placeholder).toContain("port");
+  });
+});

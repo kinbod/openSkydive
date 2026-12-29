@@ -14,7 +14,7 @@ from .case_model import TestCase, load_cases
 from .coverage import ElementCoverage
 from .explore import Budget, Charter, Explorer
 from .report import ReportBuilder, ReportQueue, Uploader
-from .safety import SessionPolicy, origin_of, normalize_origins, redactor_for, scrub_event, scrub_report, secret_variables
+from .safety import SessionPolicy, origin_of, normalize_origins, redactor_for, scrub_event, scrub_report, secret_variables, unparsed_origins
 
 
 def _session_charter(session: Mapping[str, Any]) -> Charter:
@@ -92,6 +92,12 @@ def run_session(
     events = lambda event: raw_events(scrub_event(event, redactor))
     events({"type": "run_started", "run_id": run_id, "mode": mode, "name": str(request.get("name") or "")})
 
+    unreadable = unparsed_origins(session.get("allowedOrigins") or "")
+    if unreadable:
+        raise ValueError(
+            "allowed origins need a scheme, such as http://127.0.0.1:8080; these name nothing: "
+            + ", ".join(unreadable)
+        )
     explicit_origins = normalize_origins(session.get("allowedOrigins") or "")
     origin_set = set(explicit_origins)
     if not explicit_origins:
