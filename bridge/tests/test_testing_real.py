@@ -15,7 +15,7 @@ from openskydive_bridge.testing import page_recorder
 from openskydive_bridge.testing.actor import BridgeAgentActor, ChatCompletionsBrain
 from openskydive_bridge.testing.browser import ActorResult, ElementMatch, JudgeResult, ModelTrace, Observation, PageState
 from openskydive_bridge.testing.computer_use_browser import (  # noqa: E402
-    BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree, pick_target,
+    READ_BACK_S, BrowserCdp, ComputerUseBrowser, _image_size, _tree_title, parse_tree, pick_target,
 )
 from openskydive_bridge.testing.explore import BrainDecision, ExplorationContext
 from openskydive_bridge.testing.report import ReportQueue
@@ -694,7 +694,7 @@ def test_real_browser_adapter_records_page_actions_through_cdp():
             self.new_document_scripts.append(source)
             return True
 
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             self.expressions.append(expression)
             if "slice()" in expression:  # TAKE: hand over what the page saw since the last read
                 records, self.page_records = self.page_records, []
@@ -750,7 +750,7 @@ def test_recording_is_registered_before_the_current_document_is_installed():
             self.seen.append("register")
             return True
 
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             self.seen.append("evaluate")
             return "[]"
 
@@ -789,7 +789,7 @@ def test_a_blank_recording_says_what_the_page_could_answer():
     # An empty action list is not an answer: the report has to say whether the page had no listener, held
     # nothing, or could not be reached at all.
     class SilentCdp(FakeCdp):
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             if "slice()" in expression:
                 return "[]"
             if "typeof window.__openskydiveRecorder" in expression:
@@ -817,6 +817,32 @@ def test_a_blank_recording_says_what_the_page_could_answer():
         adapter.close()
 
 
+def test_a_steps_read_back_gets_more_time_than_a_routine_read():
+    # On a page full of ad traffic the answer to a large read arrives late, and a short bound turns that into
+    # "the page received nothing". The read that returns a whole step's records is the one that needs the room.
+    class TimingCdp(FakeCdp):
+        def __init__(self, port, computer=None):
+            super().__init__(port, computer)
+            self.timeouts: dict[str, Any] = {}
+
+        def evaluate(self, expression, timeout=None):
+            self.timeouts["take" if "slice()" in expression else "other"] = timeout
+            return "[]"
+
+    adapter = ComputerUseBrowser(
+        browser="chrome", profile="fresh",
+        computer_factory=FakeComputer, launcher=lambda command: FakeProcess(),
+        cdp_factory=lambda port: TimingCdp(port),
+    )
+    adapter.start()
+    try:
+        adapter.take_recorded_actions()
+        assert adapter._cdp.timeouts["take"] == READ_BACK_S
+        assert adapter._cdp.timeouts.get("other") is None, "a routine read keeps the short bound"
+    finally:
+        adapter.close()
+
+
 def test_the_read_back_prefers_whichever_list_the_page_actually_filled():
     # A real run showed the page holding five records while the document's own list was empty, and the read
     # trusted only the list. The script must weigh both, and this holds that shape.
@@ -831,7 +857,7 @@ def test_a_recording_without_a_cdp_channel_names_the_channel():
 
 def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
     class PointCdp(BrowserCdp):
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             return "#new" if "elementFromPoint" in expression else None
 
     adapter = ComputerUseBrowser(browser="chrome", profile="fresh")
@@ -847,7 +873,7 @@ def test_a_point_names_the_control_under_it_so_coverage_counts_the_click():
 
 def test_a_refused_address_says_so_instead_of_blaming_the_keyboard():
     class RefusingCdp(BrowserCdp):
-        def _send(self, method, params):
+        def _send(self, method, params, timeout=None):
             if method == "Page.navigate":
                 return {"frameId": "1", "errorText": "net::ERR_NAME_NOT_RESOLVED"}
             return {}
@@ -954,13 +980,13 @@ def test_a_point_locator_without_a_page_size_falls_back_to_the_image():
 
 def test_the_cdp_page_size_answers_css_pixels_and_the_ratio():
     class SizedCdp(BrowserCdp):
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             return {"w": 1087, "h": 765, "dpr": 2}
 
     assert SizedCdp(0).viewport() == (1087.0, 765.0, 2.0)
 
     class SilentCdp(BrowserCdp):
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             return None
 
     assert SilentCdp(0).viewport() is None
@@ -1086,7 +1112,7 @@ def test_real_browser_adapter_carries_the_recorder_selector_on_located_elements(
             super().__init__(port)
             self.expressions: list[str] = []
 
-        def _send(self, method, params):
+        def _send(self, method, params, timeout=None):
             if method != "Runtime.evaluate":
                 return None
             self.expressions.append(params["expression"])
@@ -1121,7 +1147,7 @@ def test_real_browser_adapter_lists_interactive_elements_through_cdp():
             super().__init__(port, computer)
             self.expressions: list[str] = []
 
-        def evaluate(self, expression):
+        def evaluate(self, expression, timeout=None):
             self.expressions.append(expression)
             if "__openskydiveListInteractive" in expression:
                 return json.dumps(

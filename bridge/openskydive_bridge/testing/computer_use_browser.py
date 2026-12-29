@@ -28,6 +28,10 @@ from urllib.parse import quote, urlsplit, urlunsplit
 from .browser import ElementMatch, Observation, PageState
 from . import page_recorder
 
+# How long a read that returns a whole page's worth of records may take. A routine CDP read is bounded far
+# tighter; on an ad-heavy page the events that arrive while waiting crowd the answer out of a short window.
+READ_BACK_S = 5.0
+
 # --- accessibility tree parsing -------------------------------------------------------------------------
 
 _ROLE_ALIASES = {
@@ -281,14 +285,16 @@ class BrowserCdp:
             self._ws = None
             return False
 
-    def _send(self, method: str, params: dict[str, Any]) -> Any:
+    def _send(self, method: str, params: dict[str, Any], timeout: float | None = None) -> Any:
         if self._ws is None and not self.connect():
             return None
         self._next_id += 1
         request_id = self._next_id
         try:
             self._ws.send(json.dumps({"id": request_id, "method": method, "params": params}))
-            deadline = time.monotonic() + self.timeout
+            # The wait is bounded by the clock, not by how many events arrive first: a page full of ad
+            # requests answers a plain read late, and a short bound reads as "the page said nothing".
+            deadline = time.monotonic() + (self.timeout if timeout is None else timeout)
             while time.monotonic() < deadline:
                 try:
                     message = json.loads(self._ws.recv(timeout=max(0.01, deadline - time.monotonic())))
@@ -336,8 +342,8 @@ class BrowserCdp:
         except Exception:
             pass
 
-    def evaluate(self, expression: str) -> Any:
-        result = self._send("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": True})
+    def evaluate(self, expression: str, timeout: float | None = None) -> Any:
+        result = self._send("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": True}, timeout=timeout)
         if not isinstance(result, dict):
             return None
         if result.get("exceptionDetails"):
@@ -801,7 +807,9 @@ class ComputerUseBrowser:
         if self._cdp is None:
             return []
         try:
-            return page_recorder.parse(self._cdp.evaluate(page_recorder.TAKE))
+            # A step's worth of records is the largest answer this channel ever asks for, and it is asked
+            # for on the page the agent just kept busy: give it longer than a routine read.
+            return page_recorder.parse(self._cdp.evaluate(page_recorder.TAKE, timeout=READ_BACK_S))
         except Exception:
             return []
 
@@ -830,7 +838,7 @@ class ComputerUseBrowser:
         if self._cdp is None:
             return []
         try:
-            return page_recorder.parse_elements(self._cdp.evaluate(page_recorder.LIST))
+            return page_recorder.parse_elements(self._cdp.evaluate(page_recorder.LIST, timeout=READ_BACK_S))
         except Exception:
             return []
 
